@@ -6,6 +6,7 @@ import { resetIntegrationDatabase } from './integration/helpers/database';
 import { createE2eTestApp } from './integration/helpers/test-app';
 import { ProcessMetricsService } from '../src/monitoring/process-metrics.service';
 import { getHeapStatistics } from 'node:v8';
+import { METRIC_LABEL_VALUE_PATTERN } from '../src/monitoring/metric-labels';
 
 describe('실제 AppModule HTTP e2e', () => {
   let app: INestApplication;
@@ -73,7 +74,7 @@ describe('실제 AppModule HTTP e2e', () => {
     const values = Object.fromEntries(
       samples.map((line: string) => line.split(' ')),
     ) as Record<string, string>;
-    // 요청 전에도 메모리 gauge와 0으로 초기화된 채팅 지표(stage·outcome 포함)가 모두 보인다.
+    // 요청 전에도 메모리·cache gauge와 0으로 초기화된 채팅 지표(stage·outcome 포함)가 모두 보인다.
     // 새 지표를 만들면 이 목록을 바꾼다. Alloy는 filmott_ 접두사로 이름을 허용하므로
     // 함께 확인할 것은 label 이름(le·stage·outcome·cache·task)뿐이다.
     expect(
@@ -81,6 +82,8 @@ describe('실제 AppModule HTTP e2e', () => {
         ...new Set(Object.keys(values).map((key) => key.replace(/\{.*$/, ''))),
       ].sort(),
     ).toEqual([
+      'filmott_cache_bytes',
+      'filmott_cache_entries',
       'filmott_chat_answer_first_text_seconds_bucket',
       'filmott_chat_answer_first_text_seconds_count',
       'filmott_chat_answer_first_text_seconds_sum',
@@ -125,6 +128,8 @@ describe('실제 AppModule HTTP e2e', () => {
         .filter((line: string) => line.startsWith('# TYPE '))
         .sort(),
     ).toEqual([
+      '# TYPE filmott_cache_bytes gauge',
+      '# TYPE filmott_cache_entries gauge',
       '# TYPE filmott_chat_answer_first_text_seconds histogram',
       '# TYPE filmott_chat_answer_retries_total counter',
       '# TYPE filmott_chat_first_text_seconds histogram',
@@ -135,6 +140,34 @@ describe('실제 AppModule HTTP e2e', () => {
       '# TYPE filmott_node_heap_used_bytes gauge',
       '# TYPE filmott_process_resident_memory_bytes gauge',
     ]);
+    // cache gauge는 소유 모듈이 등록한 고정 이름만, 읽기에 성공한 값만 낸다.
+    const cacheSeries = (name: string) =>
+      Object.keys(values)
+        .filter((key) => key.startsWith(`${name}{`))
+        .sort();
+    expect(cacheSeries('filmott_cache_entries')).toEqual(
+      [
+        'adult_blocked_ids',
+        'anonymous_chat_ip',
+        'content_missing_detail',
+        'person_credits',
+        'person_detail',
+        'related_content',
+        'related_content_in_flight',
+        'throttler',
+      ].map((cache) => `filmott_cache_entries{cache="${cache}"}`),
+    );
+    expect(cacheSeries('filmott_cache_bytes')).toEqual([
+      'filmott_cache_bytes{cache="person_credits"}',
+      'filmott_cache_bytes{cache="person_detail"}',
+    ]);
+    for (const key of [
+      ...cacheSeries('filmott_cache_entries'),
+      ...cacheSeries('filmott_cache_bytes'),
+    ]) {
+      expect(Number.isInteger(Number(values[key]))).toBe(true);
+      expect(Number(values[key])).toBeGreaterThanOrEqual(0);
+    }
     // Alloy 허용 목록(filmott_ 접두사, le·stage·outcome·cache·task label)을 벗어나면 수집에서 빠진다.
     for (const name of Object.keys(values)) {
       expect(name).toMatch(/^filmott_[a-z_]+(\{[^}]*\})?$/);
@@ -147,6 +180,12 @@ describe('실제 AppModule HTTP e2e', () => {
             !['le', 'stage', 'outcome', 'cache', 'task'].includes(label),
         ),
       ).toEqual([]);
+      // le 외 label 값은 [a-z0-9_] 32자 이하만 수집기를 통과한다.
+      const invalidValues = [...name.matchAll(/([a-z_]+)="([^"]*)"/g)]
+        .filter(([, label]) => label !== 'le')
+        .map(([, , labelValue]) => labelValue)
+        .filter((labelValue) => !METRIC_LABEL_VALUE_PATTERN.test(labelValue));
+      expect(invalidValues).toEqual([]);
     }
     expect(Number(values.filmott_node_heap_limit_bytes)).toBe(
       getHeapStatistics().heap_size_limit,

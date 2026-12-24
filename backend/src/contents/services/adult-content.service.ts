@@ -29,6 +29,11 @@ export class AdultContentService {
 
   private blockedIdsCache: CacheEntry<Set<string>> | null = null;
 
+  /** 지표용. 만료됐어도 다음 조회 전까지 메모리에 남은 ID 수를 센다. */
+  blockedIdsCacheSize(): number {
+    return this.blockedIdsCache?.data.size ?? 0;
+  }
+
   /**
    * 차단된 콘텐츠 목록 조회 (관리자용)
    */

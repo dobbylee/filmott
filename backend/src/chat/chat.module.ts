@@ -13,6 +13,7 @@ import { ChatContextService } from './chat-context.service';
 import { AnonymousChatQuotaService } from './anonymous-chat-quota.service';
 import { ChatResponseStreamService } from './chat-response-stream.service';
 import { ChatMetrics } from './chat-metrics';
+import { ChatCacheMetrics } from './chat-cache-metrics';
 import { MonitoringModule } from '../monitoring/monitoring.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { MonitoringModule } from '../monitoring/monitoring.module';
     ChatResponseStreamService,
     AnonymousChatQuotaService,
     ChatMetrics,
+    ChatCacheMetrics,
   ],
 })
 export class ChatModule {}

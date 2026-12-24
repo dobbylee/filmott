@@ -20,6 +20,11 @@ export class PersonCache<T> {
     return this.entries.size;
   }
 
+  /** 지금 보관한 항목들의 JSON 직렬화 byte 합. V8 heap 크기와 다르다. */
+  get bytes(): number {
+    return this.payloadBytes;
+  }
+
   has(key: number): boolean {
     return this.entries.has(key);
   }

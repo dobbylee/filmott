@@ -139,6 +139,14 @@ export class RelatedContentService {
 
   constructor(private readonly dataSource: DataSource) {}
 
+  /** 지표용. 만료됐지만 같은 키로 다시 조회되지 않아 남은 항목도 센다. */
+  cacheSizes(): { entries: number; inFlight: number } {
+    return {
+      entries: this.relatedContentCache.size,
+      inFlight: this.relatedContentInFlight.size,
+    };
+  }
+
   async findRelatedContents(
     tmdbId: number,
     contentType: 'movie' | 'tv',

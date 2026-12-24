@@ -9,12 +9,15 @@ import { Content } from './content.entity';
 import { ContentsController } from './contents.controller';
 import { TmdbModule } from '../integrations/tmdb/tmdb.module';
 import { FrontendCacheModule } from '../integrations/frontend-cache/frontend-cache.module';
+import { MonitoringModule } from '../monitoring/monitoring.module';
+import { ContentsCacheMetrics } from './contents-cache-metrics';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Content]),
     TmdbModule,
     FrontendCacheModule,
+    MonitoringModule,
   ],
   controllers: [ContentsController],
   providers: [
@@ -23,6 +26,7 @@ import { FrontendCacheModule } from '../integrations/frontend-cache/frontend-cac
     AdultContentService,
     ContentIndexingService,
     ContentCatalogService,
+    ContentsCacheMetrics,
   ],
   exports: [ContentDiscoveryService, ContentCatalogService],
 })

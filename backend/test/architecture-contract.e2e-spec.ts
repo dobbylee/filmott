@@ -12,6 +12,10 @@ import { ChatService } from '../src/chat/chat.service';
 import { IntentAnalyzerService } from '../src/chat/intent-analyzer';
 import { ChatMetrics } from '../src/chat/chat-metrics';
 import { MetricsRegistry } from '../src/monitoring/metrics-registry';
+import { CacheMetrics } from '../src/monitoring/cache-metrics';
+import { ContentsCacheMetrics } from '../src/contents/contents-cache-metrics';
+import { RecommendationCacheMetrics } from '../src/recommendation/recommendation-cache-metrics';
+import { ChatCacheMetrics } from '../src/chat/chat-cache-metrics';
 import { INTEGRATION_ENTITIES } from './integration/helpers/database';
 import { createContractApp } from './contracts/contract-app';
 import {
@@ -47,6 +51,11 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
       // 지표가 내부 endpoint와 같은 registry에 모이려면 하나씩만 있어야 한다.
       MetricsRegistry,
       ChatMetrics,
+      // 등록이 두 번 일어나면 처음 것만 남으므로 cache 지표 provider도 하나씩이어야 한다.
+      CacheMetrics,
+      ContentsCacheMetrics,
+      RecommendationCacheMetrics,
+      ChatCacheMetrics,
     ];
     const registrations = [
       ...harness.app.get(ModulesContainer).values(),

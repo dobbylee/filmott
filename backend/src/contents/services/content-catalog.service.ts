@@ -31,6 +31,11 @@ export class ContentCatalogService {
   private readonly refreshingIds = new Set<string>();
   private readonly missingDetailCache = new Map<string, number>();
 
+  /** 지표용. 만료됐지만 같은 키로 다시 조회되지 않아 남은 항목도 센다. */
+  missingDetailCacheSize(): number {
+    return this.missingDetailCache.size;
+  }
+
   /**
    * DB에서 캐시 히트 시 반환, 미스 시 TMDB에서 fetch하여 저장 후 반환
    */

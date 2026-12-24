@@ -30,6 +30,11 @@ export class AnonymousChatQuotaService {
         : DEFAULT_DAILY_LIMIT;
   }
 
+  /** 지표용. 날짜가 바뀐 뒤 첫 요청 전까지는 전날 IP도 남아 있다. */
+  trackedIpCount(): number {
+    return this.usedByIp.size;
+  }
+
   consume(ip: string | undefined): void {
     const today = getKoreaDateString();
     if (this.date !== today) {

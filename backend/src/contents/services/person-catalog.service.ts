@@ -35,6 +35,23 @@ export class PersonCatalogService {
     crew: TmdbPersonCredit[];
   }>(PERSON_CACHE_MAX_ENTRIES, PERSON_CREDITS_CACHE_MAX_BYTES);
 
+  /** 지표용. 만료됐지만 아직 정리되지 않은 항목도 메모리에 있으므로 함께 센다. */
+  personCacheSizes(): Record<
+    'detail' | 'credits',
+    { entries: number; bytes: number }
+  > {
+    return {
+      detail: {
+        entries: this.personDetailCache.size,
+        bytes: this.personDetailCache.bytes,
+      },
+      credits: {
+        entries: this.personCreditsCache.size,
+        bytes: this.personCreditsCache.bytes,
+      },
+    };
+  }
+
   private canUseStalePersonCache(error: unknown): boolean {
     return (
       error instanceof GatewayTimeoutException ||
