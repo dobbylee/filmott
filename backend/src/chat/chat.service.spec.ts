@@ -2361,12 +2361,12 @@ describe('ChatService', () => {
           expect(stageCount(values, stage)).toBe(1);
         }
         // 참조 작품이 없으면 참조 임베딩 단계는 기록하지 않는다.
-        expect(stageCount(values, 'reference')).toBeUndefined();
+        expect(stageCount(values, 'reference')).toBe(0);
         expect(values.filmott_chat_first_text_seconds_count).toBe(1);
         expect(values.filmott_chat_answer_first_text_seconds_count).toBe(1);
         expect(requestCount(values, 'completed')).toBe(1);
-        expect(requestCount(values, 'failed')).toBeUndefined();
-        expect(requestCount(values, 'aborted')).toBeUndefined();
+        expect(requestCount(values, 'failed')).toBe(0);
+        expect(requestCount(values, 'aborted')).toBe(0);
         expect(values.filmott_chat_requests_in_flight).toBe(0);
         expect(values.filmott_chat_answer_retries_total).toBe(0);
       });
@@ -2393,11 +2393,11 @@ describe('ChatService', () => {
         const values = await sampleValues();
         expect(stageCount(values, 'context')).toBe(1);
         expect(stageCount(values, 'intent')).toBe(1);
-        expect(stageCount(values, 'search')).toBeUndefined();
-        expect(stageCount(values, 'answer')).toBeUndefined();
+        expect(stageCount(values, 'search')).toBe(0);
+        expect(stageCount(values, 'answer')).toBe(0);
         expect(values.filmott_chat_first_text_seconds_count).toBe(0);
         expect(requestCount(values, 'failed')).toBe(1);
-        expect(requestCount(values, 'completed')).toBeUndefined();
+        expect(requestCount(values, 'completed')).toBe(0);
         expect(values.filmott_chat_requests_in_flight).toBe(0);
       });
 
@@ -2419,9 +2419,9 @@ describe('ChatService', () => {
 
         const values = await sampleValues();
         expect(stageCount(values, 'context')).toBe(1);
-        expect(stageCount(values, 'intent')).toBeUndefined();
+        expect(stageCount(values, 'intent')).toBe(0);
         expect(requestCount(values, 'aborted')).toBe(1);
-        expect(requestCount(values, 'completed')).toBeUndefined();
+        expect(requestCount(values, 'completed')).toBe(0);
         expect(values.filmott_chat_requests_in_flight).toBe(0);
       });
 
@@ -2442,8 +2442,8 @@ describe('ChatService', () => {
 
         const values = await sampleValues();
         expect(requestCount(values, 'aborted')).toBe(1);
-        expect(requestCount(values, 'failed')).toBeUndefined();
-        expect(stageCount(values, 'answer')).toBeUndefined();
+        expect(requestCount(values, 'failed')).toBe(0);
+        expect(stageCount(values, 'answer')).toBe(0);
         expect(values.filmott_chat_requests_in_flight).toBe(0);
       });
 
@@ -2627,7 +2627,7 @@ describe('ChatService', () => {
         expect(events.at(-1)).toBe('done');
         const values = await sampleValues();
         expect(requestCount(values, 'completed')).toBe(1);
-        expect(requestCount(values, 'aborted')).toBeUndefined();
+        expect(requestCount(values, 'aborted')).toBe(0);
       });
 
       it('답변 중 연결이 끊겨 done을 보내지 못하면 중단으로 기록해야 한다', async () => {
@@ -2658,8 +2658,8 @@ describe('ChatService', () => {
         expect(requestCount(values, 'aborted')).toBe(1);
         // 화면에 본문이 나갔어도 끝나지 않은 답변은 첫 글자 시간으로 남기지 않는다.
         expect(values.filmott_chat_first_text_seconds_count).toBe(0);
-        expect(requestCount(values, 'completed')).toBeUndefined();
-        expect(stageCount(values, 'answer')).toBeUndefined();
+        expect(requestCount(values, 'completed')).toBe(0);
+        expect(stageCount(values, 'answer')).toBe(0);
       });
 
       it('지표 기록이 실패해도 채팅 응답은 그대로 끝나야 한다', async () => {
@@ -2730,7 +2730,7 @@ describe('ChatService', () => {
         ).rejects.toThrow('비활성화');
 
         const values = await sampleValues();
-        expect(requestCount(values, 'failed')).toBeUndefined();
+        expect(requestCount(values, 'failed')).toBe(0);
         expect(values.filmott_chat_requests_in_flight).toBe(0);
       });
     });

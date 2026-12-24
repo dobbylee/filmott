@@ -6,13 +6,16 @@ import { MetricsRegistry } from '../monitoring/metrics-registry';
 // reference: 참조 작품 임베딩(DB·TMDB·임베딩 호출, 참조 작품이 있을 때만),
 // search: 질의 임베딩과 후보 DB 검색, answer: 답변 AI 호출(재생성 포함).
 // 첫 글자 지표는 사용자가 최종 답변의 첫 글자를 보기까지의 시간이다. reset으로 지워진 본문은 세지 않는다.
-export type ChatStage =
-  | 'context'
-  | 'intent'
-  | 'reference'
-  | 'search'
-  | 'answer';
-export type ChatOutcome = 'completed' | 'failed' | 'aborted';
+export const CHAT_STAGES = [
+  'context',
+  'intent',
+  'reference',
+  'search',
+  'answer',
+] as const;
+export type ChatStage = (typeof CHAT_STAGES)[number];
+export const CHAT_OUTCOMES = ['completed', 'failed', 'aborted'] as const;
+export type ChatOutcome = (typeof CHAT_OUTCOMES)[number];
 
 // DB 단계(수십 ms)부터 운영 측정값(첫 글자 약 7초, 완료 약 8초)까지 구분한다.
 const DURATION_BUCKETS = [
@@ -90,6 +93,10 @@ export class ChatMetrics {
       help: 'Chat answers regenerated after an invalid structured response.',
       registers,
     });
+    // label series는 첫 관측 때 생기므로, 재시작 뒤 첫 실패·중단이 increase에서 빠지지 않게
+    // 시작할 때 모든 label 값을 0으로 만들어 둔다.
+    for (const stage of CHAT_STAGES) this.stageDuration.zero({ stage });
+    for (const outcome of CHAT_OUTCOMES) this.requestDuration.zero({ outcome });
   }
 
   startRequest(): ChatRequestTimer {

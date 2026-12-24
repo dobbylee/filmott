@@ -73,7 +73,7 @@ describe('실제 AppModule HTTP e2e', () => {
     const values = Object.fromEntries(
       samples.map((line: string) => line.split(' ')),
     ) as Record<string, string>;
-    // 요청 전에는 메모리 gauge와 stage·outcome label이 없는 채팅 지표만 보인다.
+    // 요청 전에도 메모리 gauge와 0으로 초기화된 채팅 지표(stage·outcome 포함)가 모두 보인다.
     // 새 지표를 만들면 이 목록을 바꾼다. Alloy는 filmott_ 접두사로 이름을 허용하므로
     // 함께 확인할 것은 label 이름(le·stage·outcome·cache·task)뿐이다.
     expect(
@@ -88,12 +88,37 @@ describe('실제 AppModule HTTP e2e', () => {
       'filmott_chat_first_text_seconds_bucket',
       'filmott_chat_first_text_seconds_count',
       'filmott_chat_first_text_seconds_sum',
+      'filmott_chat_request_duration_seconds_bucket',
+      'filmott_chat_request_duration_seconds_count',
+      'filmott_chat_request_duration_seconds_sum',
       'filmott_chat_requests_in_flight',
+      'filmott_chat_stage_duration_seconds_bucket',
+      'filmott_chat_stage_duration_seconds_count',
+      'filmott_chat_stage_duration_seconds_sum',
       'filmott_node_heap_limit_bytes',
       'filmott_node_heap_used_bytes',
       'filmott_process_resident_memory_bytes',
     ]);
-    // 아직 sample이 없는 stage·outcome 지표도 TYPE 줄로 이름과 종류를 고정한다.
+    // 재시작 뒤 첫 관측이 increase에서 빠지지 않도록 모든 stage·outcome series가 0으로 있어야 한다.
+    expect(
+      Object.entries(values)
+        .filter(([key]) =>
+          /^filmott_chat_(stage|request)_duration_seconds_count\{/.test(key),
+        )
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ).toEqual(
+      [
+        'filmott_chat_request_duration_seconds_count{outcome="aborted"}',
+        'filmott_chat_request_duration_seconds_count{outcome="completed"}',
+        'filmott_chat_request_duration_seconds_count{outcome="failed"}',
+        'filmott_chat_stage_duration_seconds_count{stage="answer"}',
+        'filmott_chat_stage_duration_seconds_count{stage="context"}',
+        'filmott_chat_stage_duration_seconds_count{stage="intent"}',
+        'filmott_chat_stage_duration_seconds_count{stage="reference"}',
+        'filmott_chat_stage_duration_seconds_count{stage="search"}',
+      ].map((key) => [key, '0']),
+    );
+    // 지표 이름과 종류는 TYPE 줄로도 고정한다.
     expect(
       response.text
         .split('\n')

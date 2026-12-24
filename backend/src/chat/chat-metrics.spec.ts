@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { ChatMetrics } from './chat-metrics';
+import { CHAT_OUTCOMES, CHAT_STAGES, ChatMetrics } from './chat-metrics';
 import { MetricsRegistry } from '../monitoring/metrics-registry';
 
 describe('채팅 응답 시간 계측', () => {
@@ -18,6 +18,33 @@ describe('채팅 응답 시간 계측', () => {
     metrics = new ChatMetrics(registry);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('관측 전에도 모든 stage·outcome series가 0으로 있어야 재시작 뒤 첫 관측이 increase에 잡힌다', async () => {
+    const output = await text();
+    for (const stage of CHAT_STAGES) {
+      expect(output).toContain(
+        `filmott_chat_stage_duration_seconds_count{stage="${stage}"} 0\n`,
+      );
+      expect(output).toContain(
+        `filmott_chat_stage_duration_seconds_bucket{le="+Inf",stage="${stage}"} 0\n`,
+      );
+    }
+    for (const outcome of CHAT_OUTCOMES) {
+      expect(output).toContain(
+        `filmott_chat_request_duration_seconds_count{outcome="${outcome}"} 0\n`,
+      );
+    }
+    expect([...CHAT_STAGES, ...CHAT_OUTCOMES]).toEqual([
+      'context',
+      'intent',
+      'reference',
+      'search',
+      'answer',
+      'completed',
+      'failed',
+      'aborted',
+    ]);
+  });
 
   it('단계 시간은 단계 시작부터, 첫 글자와 완료 시간은 요청 시작부터 재야 한다', async () => {
     const timer = metrics.startRequest();
@@ -168,7 +195,9 @@ describe('채팅 응답 시간 계측', () => {
     timer.startAnswerAttempt();
 
     const output = await text();
-    expect(output).not.toContain('stage="search"');
+    expect(output).toContain(
+      'filmott_chat_stage_duration_seconds_count{stage="search"} 0\n',
+    );
     expect(output).toContain('filmott_chat_answer_retries_total 0\n');
   });
 
@@ -213,7 +242,9 @@ describe('채팅 응답 시간 계측', () => {
     expect(output).toContain(
       'filmott_chat_request_duration_seconds_count{outcome="completed"} 1\n',
     );
-    expect(output).not.toContain('outcome="failed"');
+    expect(output).toContain(
+      'filmott_chat_request_duration_seconds_count{outcome="failed"} 0\n',
+    );
     expect(output).toContain('filmott_chat_requests_in_flight 0\n');
   });
 
