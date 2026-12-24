@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
@@ -18,6 +19,7 @@ import { UserRole } from './enums/user-role.enum';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { AdminGetUsersDto } from './dto/admin-get-users.dto';
 import { VALID_OTT_IDS } from '../common/ott-providers';
+import { isSupportedImage } from './image-type.util';
 import * as bcrypt from 'bcrypt';
 
 export interface AdminUsersResult {
@@ -49,6 +51,8 @@ const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     @InjectRepository(User)
     private readonly usersRepo: Repository<User>,
@@ -386,7 +390,10 @@ export class UsersService {
     userId: number,
     file: Express.Multer.File,
   ): Promise<SafeUser> {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
+    if (
+      !ALLOWED_IMAGE_TYPES.includes(file.mimetype) ||
+      !isSupportedImage(file.buffer)
+    ) {
       throw new BadRequestException(
         '지원하지 않는 이미지 형식입니다. (jpeg, png, webp, gif만 허용)',
       );
@@ -400,26 +407,73 @@ export class UsersService {
       throw new NotFoundException('사용자를 찾을 수 없습니다.');
     }
 
-    // 기존 R2 이미지가 있으면 삭제 (소셜 프로필 외부 URL은 삭제 대상 아님)
-    if (user.profileImage) {
-      const oldKey = this.extractR2Key(user.profileImage);
-      if (oldKey) {
-        await this.r2Storage.delete(oldKey);
-      }
+    let resizedBuffer: Buffer;
+    try {
+      resizedBuffer = await sharp(file.buffer)
+        .resize(200, 200, { fit: 'cover' })
+        .webp({ quality: 80 })
+        .toBuffer();
+    } catch {
+      throw new BadRequestException('이미지를 읽을 수 없습니다.');
     }
 
-    // sharp 리사이즈 + webp 변환
-    const resizedBuffer = await sharp(file.buffer)
-      .resize(200, 200, { fit: 'cover' })
-      .webp({ quality: 80 })
-      .toBuffer();
-
+    // 새 이미지 저장이 끝난 뒤에만 기존 이미지를 지운다. 소셜 프로필 외부 URL은 대상이 아니다.
+    const oldKey = user.profileImage
+      ? this.extractR2Key(user.profileImage)
+      : null;
     const key = `profiles/profile-${userId}-${Date.now()}.webp`;
-    const url = await this.r2Storage.upload(key, resizedBuffer, 'image/webp');
+    const profileImage = await this.r2Storage.upload(
+      key,
+      resizedBuffer,
+      'image/webp',
+    );
 
-    user.profileImage = url;
-    const savedUser = await this.usersRepo.save(user);
-    return this.toSafeUser(savedUser);
+    try {
+      await this.saveProfileImage(userId, profileImage);
+    } catch (error) {
+      await this.cleanUpAfterFailedSave(userId, key, profileImage);
+      throw error;
+    }
+    if (oldKey) await this.deleteUnusedImage(oldKey);
+    return this.toSafeUser({ ...user, profileImage });
+  }
+
+  /**
+   * 이미지 열만 저장한다. 업로드 전에 읽은 user 전체를 저장하면 그사이 바뀐
+   * 정지 상태 등을 이전 값으로 되돌릴 수 있다.
+   */
+  private async saveProfileImage(
+    userId: number,
+    profileImage: string | null,
+  ): Promise<void> {
+    await this.usersRepo.update({ id: userId }, { profileImage });
+  }
+
+  /** 응답만 끊기고 저장은 끝났을 수 있으므로, DB가 쓰지 않는 것을 확인한 파일만 지운다. */
+  private async cleanUpAfterFailedSave(
+    userId: number,
+    key: string,
+    url: string,
+  ): Promise<void> {
+    try {
+      const current = await this.usersRepo.findOne({ where: { id: userId } });
+      if (current?.profileImage === url) return;
+    } catch {
+      this.logger.error(`저장 여부를 확인하지 못해 이미지를 남김 (${key})`);
+      return;
+    }
+    await this.deleteUnusedImage(key);
+  }
+
+  /** 더 이상 쓰지 않는 파일을 지운다. 실패해도 이미 끝난 결과를 되돌리지 않는다. */
+  private async deleteUnusedImage(key: string): Promise<void> {
+    try {
+      await this.r2Storage.delete(key);
+    } catch (error) {
+      this.logger.error(
+        `사용하지 않는 프로필 이미지 삭제 실패 (${key}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**
@@ -438,9 +492,9 @@ export class UsersService {
       }
     }
 
-    user.profileImage = undefined;
-    const savedUser = await this.usersRepo.save(user);
-    return this.toSafeUser(savedUser);
+    // undefined는 TypeORM이 저장하지 않아 삭제한 파일의 주소가 DB에 남는다.
+    await this.saveProfileImage(userId, null);
+    return this.toSafeUser({ ...user, profileImage: null });
   }
 
   /**

@@ -45,6 +45,7 @@ describe('UsersService', () => {
     findOne: jest.fn(),
     create: jest.fn(),
     save: jest.fn(),
+    update: jest.fn(),
     createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
   };
 
@@ -767,8 +768,9 @@ describe('UsersService', () => {
   });
 
   describe('updateProfileImage', () => {
+    let uploadedKey = '';
     const mockFile = {
-      buffer: Buffer.from('test-image'),
+      buffer: Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
       mimetype: 'image/jpeg',
       size: 1024,
       originalname: 'test.jpg',
@@ -786,9 +788,6 @@ describe('UsersService', () => {
       mockUsersRepo.findOne.mockResolvedValue(mockUser);
       mockR2Storage.upload.mockResolvedValue(
         'https://test.r2.dev/profiles/profile-1-123.webp',
-      );
-      mockUsersRepo.save.mockImplementation((u: Record<string, unknown>) =>
-        Promise.resolve(u),
       );
 
       const fixedTimestamp = 1740000000000;
@@ -809,7 +808,7 @@ describe('UsersService', () => {
       jest.restoreAllMocks();
     });
 
-    it('기존 R2 이미지가 있으면 삭제 후 새 이미지를 업로드해야 한다', async () => {
+    it('새 이미지와 DB 저장이 끝난 뒤에 기존 R2 이미지를 삭제해야 한다', async () => {
       const mockUser = {
         id: 1,
         nickname: 'test',
@@ -821,16 +820,58 @@ describe('UsersService', () => {
       mockR2Storage.upload.mockResolvedValue(
         'https://test.r2.dev/profiles/profile-1-new.webp',
       );
-      mockUsersRepo.save.mockImplementation((u: Record<string, unknown>) =>
-        Promise.resolve(u),
-      );
 
       await service.updateProfileImage(1, mockFile);
 
       expect(mockR2Storage.delete).toHaveBeenCalledWith(
         'profiles/profile-1-old.webp',
       );
-      expect(mockR2Storage.upload).toHaveBeenCalled();
+      const [uploaded] = mockR2Storage.upload.mock.invocationCallOrder;
+      const [saved] = mockUsersRepo.update.mock.invocationCallOrder;
+      const [deleted] = mockR2Storage.delete.mock.invocationCallOrder;
+      expect(uploaded).toBeLessThan(saved);
+      expect(saved).toBeLessThan(deleted);
+    });
+
+    it.each([
+      ['반영되지 않았으면 새 파일만 지운다', 'old', [true]],
+      ['실제로는 반영됐으면 아무 파일도 지우지 않는다', 'new', []],
+      ['확인할 수 없으면 아무 파일도 지우지 않는다', 'error', []],
+    ])('DB 저장이 실패했을 때 %s', async (_name, current, deleted) => {
+      const image = (name: string) => ({
+        id: 1,
+        profileImage: `https://test.r2.dev/profiles/${name}.webp`,
+      });
+      mockUsersRepo.findOne.mockResolvedValueOnce(image('old'));
+      if (current === 'error')
+        mockUsersRepo.findOne.mockRejectedValueOnce(new Error('조회 실패'));
+      else mockUsersRepo.findOne.mockResolvedValueOnce(image(current));
+      mockR2Storage.upload.mockImplementation((key: string) => {
+        uploadedKey = key;
+        return Promise.resolve(image('new').profileImage);
+      });
+      mockUsersRepo.update.mockRejectedValueOnce(new Error('DB 저장 실패'));
+
+      await expect(service.updateProfileImage(1, mockFile)).rejects.toThrow(
+        'DB 저장 실패',
+      );
+
+      expect(mockR2Storage.delete.mock.calls).toEqual(
+        deleted.map(() => [uploadedKey]),
+      );
+    });
+
+    it('업로드하는 동안 바뀐 다른 정보를 덮어쓰지 않아야 한다', async () => {
+      mockUsersRepo.findOne.mockResolvedValue({ id: 1, status: 'ACTIVE' });
+      mockR2Storage.upload.mockResolvedValue('https://test.r2.dev/p.webp');
+
+      await service.updateProfileImage(1, mockFile);
+
+      expect(mockUsersRepo.update).toHaveBeenCalledWith(
+        { id: 1 },
+        { profileImage: 'https://test.r2.dev/p.webp' },
+      );
+      expect(mockUsersRepo.save).not.toHaveBeenCalled();
     });
 
     it('소셜 프로필 이미지(외부 URL)는 R2 삭제를 호출하지 않아야 한다', async () => {
@@ -844,9 +885,6 @@ describe('UsersService', () => {
       mockUsersRepo.findOne.mockResolvedValue(mockUser);
       mockR2Storage.upload.mockResolvedValue(
         'https://test.r2.dev/profiles/profile-1-new.webp',
-      );
-      mockUsersRepo.save.mockImplementation((u: Record<string, unknown>) =>
-        Promise.resolve(u),
       );
 
       await service.updateProfileImage(1, mockFile);
@@ -896,9 +934,6 @@ describe('UsersService', () => {
         profileImage: 'https://test.r2.dev/profiles/profile-1-123.webp',
       };
       mockUsersRepo.findOne.mockResolvedValue(mockUser);
-      mockUsersRepo.save.mockImplementation((u: Record<string, unknown>) =>
-        Promise.resolve(u),
-      );
 
       const result = await service.removeProfileImage(1);
 
@@ -906,7 +941,7 @@ describe('UsersService', () => {
         'profiles/profile-1-123.webp',
       );
       expect(result).not.toHaveProperty('password');
-      expect(result.profileImage).toBeUndefined();
+      expect(result.profileImage).toBeNull();
     });
 
     it('소셜 프로필 이미지(외부 URL)는 R2 삭제 없이 null로 설정해야 한다', async () => {
@@ -917,9 +952,6 @@ describe('UsersService', () => {
         profileImage: 'https://lh3.googleusercontent.com/photo.jpg',
       };
       mockUsersRepo.findOne.mockResolvedValue(mockUser);
-      mockUsersRepo.save.mockImplementation((u: Record<string, unknown>) =>
-        Promise.resolve(u),
-      );
 
       await service.removeProfileImage(1);
 
@@ -934,9 +966,6 @@ describe('UsersService', () => {
         profileImage: undefined,
       };
       mockUsersRepo.findOne.mockResolvedValue(mockUser);
-      mockUsersRepo.save.mockImplementation((u: Record<string, unknown>) =>
-        Promise.resolve(u),
-      );
 
       const result = await service.removeProfileImage(1);
 

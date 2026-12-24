@@ -33,7 +33,7 @@ export class User {
   providerId!: string | null;
 
   @Column({ name: 'profile_image', nullable: true, type: 'varchar' })
-  profileImage?: string;
+  profileImage?: string | null;
 
   @Column({ type: 'enum', enum: UserStatus, default: UserStatus.ACTIVE })
   status!: UserStatus;

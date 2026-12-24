@@ -410,6 +410,19 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
       .auth(token, { type: 'bearer' })
       .attach('image', Buffer.from('text'), 'fixture.txt')
       .expect(400);
+    // 형식을 속인 SVG와, 서명만 맞고 내용이 깨진 PNG는 디코더 오류 500이 아니라 400이다.
+    for (const disguised of [
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      png.subarray(0, 20),
+    ])
+      await request(harness.app.getHttpServer())
+        .post('/api/users/me/profile-image')
+        .auth(token, { type: 'bearer' })
+        .attach('image', disguised, {
+          filename: 'fixture.png',
+          contentType: 'image/png',
+        })
+        .expect(400);
     expect(harness.s3Spy).toHaveBeenCalledTimes(1);
     expect(
       (await db.getRepository(User).findOneByOrFail({ id: user.id }))
@@ -417,7 +430,7 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
     ).toBe(response.body.profileImage);
   });
 
-  it('이미지 삭제의 현재 응답과 DB 저장 결과 차이를 기록해야 한다', async () => {
+  it('이미지 삭제는 R2 파일과 DB 주소를 함께 지워야 한다', async () => {
     const profileImage = 'https://images.contract.local/profiles/existing.webp';
     s3Fixtures.push({
       command: 'DeleteObjectCommand',
@@ -429,7 +442,7 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
       .delete('/api/users/me/profile-image')
       .auth(token, { type: 'bearer' })
       .expect(200);
-    expect(response.body).not.toHaveProperty('profileImage');
+    expect(response.body.profileImage).toBeNull();
     expect(harness.s3Spy).toHaveBeenCalledTimes(1);
     const command = harness.s3Spy.mock.calls[0][0];
     expect(command).toBeInstanceOf(DeleteObjectCommand);
@@ -439,42 +452,36 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
       Bucket: 'contract',
       Key: 'profiles/existing.webp',
     });
-    // 기존 동작: undefined는 TypeORM UPDATE 대상이 아니므로 DB URL이 남는다.
-    // 이 기준선 작업에서 null 저장으로 고치지 않고 별도 기존 문제로 기록한다.
     expect(
       (await db.getRepository(User).findOneByOrFail({ id: user.id }))
         .profileImage,
-    ).toBe(profileImage);
+    ).toBeNull();
   });
 
   it.each(['upload', 'replace-delete', 'delete'] as const)(
-    'S3 %s 실패는 기존 오류 응답과 DB 이미지 URL을 유지해야 한다',
+    'S3 %s 실패가 사용 중인 프로필 이미지를 잃게 하지 않아야 한다',
     async (phase) => {
       const profileImage =
         'https://images.contract.local/profiles/existing.webp';
       await db.getRepository(User).update(user.id, { profileImage });
-      const before = await db
-        .getRepository(User)
-        .findOneByOrFail({ id: user.id });
       const now = new Date('2026-09-15T00:00:00Z').getTime();
       nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
-      const deletion = {
-        command: 'DeleteObjectCommand' as const,
-        bucket: 'contract',
-        key: 'profiles/existing.webp',
-      };
-      s3Fixtures.push({
-        ...deletion,
-        ...(phase !== 'upload'
-          ? { error: new Error('고정 S3 삭제 실패') }
-          : {}),
-      });
-      if (phase === 'upload')
+      const newKey = `profiles/profile-${user.id}-${now}.webp`;
+      if (phase !== 'delete')
         s3Fixtures.push({
           command: 'PutObjectCommand',
           bucket: 'contract',
-          key: `profiles/profile-${user.id}-${now}.webp`,
-          error: new Error('고정 S3 업로드 실패'),
+          key: newKey,
+          ...(phase === 'upload'
+            ? { error: new Error('고정 S3 업로드 실패') }
+            : {}),
+        });
+      if (phase !== 'upload')
+        s3Fixtures.push({
+          command: 'DeleteObjectCommand',
+          bucket: 'contract',
+          key: 'profiles/existing.webp',
+          error: new Error('고정 S3 삭제 실패'),
         });
       const api = request(harness.app.getHttpServer());
       if (phase === 'delete') {
@@ -488,6 +495,7 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
         })
           .png()
           .toBuffer();
+        // 새 이미지 저장이 끝났으면 기존 파일 정리 실패는 사용자 요청을 실패시키지 않는다.
         await api
           .post('/api/users/me/profile-image')
           .auth(token, { type: 'bearer' })
@@ -495,13 +503,19 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
             filename: 'fixture.png',
             contentType: 'image/png',
           })
-          .expect(500, { statusCode: 500, message: 'Internal server error' });
+          .expect(phase === 'upload' ? 500 : 201);
       }
-      expect(harness.s3Spy).toHaveBeenCalledTimes(phase === 'upload' ? 2 : 1);
+      expect(harness.s3Spy).toHaveBeenCalledTimes(
+        phase === 'replace-delete' ? 2 : 1,
+      );
       expect(
-        await db.getRepository(User).findOneByOrFail({ id: user.id }),
-      ).toEqual(before);
-      // 교체는 기존 파일 삭제 후 upload한다. upload 실패 때 원격 삭제를 되돌리는 동작은 현재 없다.
+        (await db.getRepository(User).findOneByOrFail({ id: user.id }))
+          .profileImage,
+      ).toBe(
+        phase === 'replace-delete'
+          ? `https://images.contract.local/${newKey}`
+          : profileImage,
+      );
     },
   );
 
