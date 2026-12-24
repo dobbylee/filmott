@@ -85,7 +85,8 @@ jobs:
         run: docker rm -f filmott-integration-postgres || true
 
   frontend-check:
-    runs-on: ubuntu-latest
+    # Playwright 1.59가 ubuntu-latest(26.04)를 지원하지 않는다. Playwright를 올릴 때 함께 해제한다.
+    runs-on: ubuntu-24.04
     steps:
       # v7.0.0
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
