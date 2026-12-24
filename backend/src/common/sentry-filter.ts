@@ -42,6 +42,9 @@ const EXPECTED_NOT_FOUND_PATHS = [
   /^\/api\/contents\/person\/(?:\d+|:personId|\[personId\])(?:\/credits)?\/?$/,
 ];
 
+const TMDB_API_HOST = 'api.themoviedb.org';
+export const TRANSIENT_ERROR_SAMPLE_RATE = 0.1;
+
 function normalizeFieldName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
@@ -231,12 +234,30 @@ function getStatusCode(hint: EventHint): number | undefined {
   return undefined;
 }
 
+function isTransientTmdbError(error: unknown): boolean {
+  if (!isAxiosError(error) || !error.config?.baseURL?.includes(TMDB_API_HOST)) {
+    return false;
+  }
+
+  const status = error.response?.status;
+  return status === undefined || status === 429 || status >= 500;
+}
+
 export function filterSentryEvent<T extends Event>(
   event: T,
   hint: EventHint,
 ): T | null {
   if (getStatusCode(hint) === 404 && isExpectedNotFoundPath(event)) {
     return null;
+  }
+
+  if (isTransientTmdbError(hint.originalException)) {
+    if (Math.random() >= TRANSIENT_ERROR_SAMPLE_RATE) return null;
+    // 표본이므로 Sentry의 건수를 실제 발생 수로 읽지 않게 표시한다.
+    event.tags = {
+      ...event.tags,
+      sample_rate: String(TRANSIENT_ERROR_SAMPLE_RATE),
+    };
   }
 
   return sanitizeSentryValue(event) as T;
