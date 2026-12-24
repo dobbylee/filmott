@@ -1,5 +1,6 @@
+import { SERVER_API_BASE, withServerTimeout } from '@/lib/server-api';
+
 const SITE_URL = 'https://filmott.kr';
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,9 +93,10 @@ export async function GET(
   }
 
   try {
-    const response = await fetch(
-      `${API_BASE}/contents/sitemap/google/${backendCohort}`,
-      { cache: 'no-store' },
+    const response = await withServerTimeout(
+      fetch(`${SERVER_API_BASE}/contents/sitemap/google/${backendCohort}`, {
+        cache: 'no-store',
+      }),
     );
     if (!response.ok) {
       return new Response('Google sitemap 데이터를 불러오지 못했습니다.', {

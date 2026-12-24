@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { SERVER_API_BASE, withServerTimeout } from './server-api';
 
 export class ApiError extends Error {
   constructor(
@@ -36,14 +36,17 @@ export async function fetchApi<T>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
-  const url = `${API_BASE}${path}`;
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
-  });
+  const url = `${SERVER_API_BASE}${path}`;
+  const res = await withServerTimeout(
+    fetch(url, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...options?.headers,
+      },
+    }),
+    () => new ApiError('backend 응답 시간 초과', 504, 'Gateway Timeout'),
+  );
 
   if (!res.ok) {
     let message = `API error: ${res.status} ${res.statusText}`;

@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
+import { SERVER_API_BASE, withServerTimeout } from '@/lib/server-api';
 
 const SITE_URL = 'https://filmott.kr';
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,9 +38,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let contentPages: MetadataRoute.Sitemap = [];
   try {
-    const res = await fetch(`${API_BASE}/contents/sitemap`, {
-      cache: 'no-store',
-    });
+    const res = await withServerTimeout(
+      fetch(`${SERVER_API_BASE}/contents/sitemap`, { cache: 'no-store' }),
+    );
     if (res.ok) {
       const contents: SitemapContent[] = await res.json();
       const maxContent = 50000 - staticPages.length;

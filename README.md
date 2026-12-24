@@ -75,9 +75,9 @@ NestJS는 인증·콘텐츠·추천·리뷰와 감상 기록을 처리하고, Po
 업무 데이터 저장과 추천 후보 검색에 사용합니다. OpenAI, TMDB·KOBIS, OAuth
 제공사, Cloudflare R2와의 연동도 backend에서 담당합니다.
 
-Next.js의 서버 측 API 조회도 공개 API 주소를 사용합니다. 반면 backend의
-프론트엔드 캐시 갱신은 같은 슬롯의 내부 주소를 사용하며, 해당 내부 경로는
-Nginx에서 외부 접근을 차단합니다.
+Next.js의 서버 측 API 조회와 backend의 프론트엔드 캐시 갱신은 같은 슬롯의
+내부 주소로 직접 연결합니다. 캐시 갱신용 내부 경로는 Nginx에서 외부 접근을
+차단합니다.
 
 프로덕션에서는 frontend와 backend를 각각 blue/green 슬롯으로 운영합니다. CI를
 통과한 정확한 `main` 커밋만 배포 대상으로 사용하며, Nginx의 active upstream을

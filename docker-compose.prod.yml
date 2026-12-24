@@ -82,10 +82,16 @@ services:
   frontend-blue:
     <<: *frontend-common
     image: filmott-frontend:blue
+    environment:
+      <<: *frontend-environment
+      API_INTERNAL_URL: http://backend-blue:3001/api
 
   frontend-green:
     <<: *frontend-common
     image: filmott-frontend:green
+    environment:
+      <<: *frontend-environment
+      API_INTERNAL_URL: http://backend-green:3001/api
 
   backend-blue:
     <<: *backend-common
@@ -107,6 +113,9 @@ services:
     <<: *frontend-common
     image: filmott-frontend:latest
     profiles: [legacy]
+    environment:
+      <<: *frontend-environment
+      API_INTERNAL_URL: http://backend:3001/api
 
   backend:
     <<: *backend-common
