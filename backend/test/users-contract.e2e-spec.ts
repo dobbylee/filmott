@@ -103,6 +103,20 @@ describe('사용자 API 실제 HTTP·DB 동작 계약', () => {
     },
   );
 
+  it('공개 프로필과 리뷰 조회는 방문자마다 1분에 60회까지 허용해야 한다', async () => {
+    const get = (path: string, ip: string) =>
+      request(harness.app.getHttpServer()).get(path).set('X-Forwarded-For', ip);
+    for (const path of [
+      `/api/users/${user.id}/profile`,
+      `/api/reviews/user/${user.id}`,
+    ]) {
+      for (let count = 0; count < 60; count++)
+        await get(path, '203.0.113.1').expect(200);
+      await get(path, '203.0.113.1').expect(429);
+      await get(path, '203.0.113.2').expect(200);
+    }
+  });
+
   it('닉네임 검사는 1분에 5회를 넘으면 429를 반환해야 한다', async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       await request(harness.app.getHttpServer())

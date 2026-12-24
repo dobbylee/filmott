@@ -93,6 +93,29 @@ const server = createServer((request, response) => {
     return;
   }
 
+  if (request.method === 'GET' && url.pathname === '/api/users/1/profile') {
+    sendJson(response, 200, {
+      id: user.id,
+      nickname: user.nickname,
+      profileImage: null,
+      createdAt: now,
+      reviewCount: 1,
+      watchedCount: 0,
+      wantToWatchCount: 0,
+    });
+    return;
+  }
+
+  if (request.method === 'GET' && url.pathname === '/api/reviews/user/1') {
+    sendJson(response, 200, {
+      data: [recentReview],
+      total: 1,
+      page: 1,
+      totalPages: 1,
+    });
+    return;
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/rankings') {
     sendJson(response, 200, []);
     return;

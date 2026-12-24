@@ -59,7 +59,7 @@ export default function ReviewCard({ review, showInteractions = true, initialLik
                 {isInactiveUser(review.user) ? (
                   <span className="text-sm font-medium text-muted-foreground">{getDisplayNickname(review.user)}</span>
                 ) : (
-                  <Link href={`/profile/${review.userId}`} className="text-sm font-medium hover:text-fuchsia-400 transition-colors">
+                  <Link href={`/profile/${review.userId}`} prefetch={false} className="text-sm font-medium hover:text-fuchsia-400 transition-colors">
                     {getDisplayNickname(review.user)}
                   </Link>
                 )}

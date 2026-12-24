@@ -44,7 +44,7 @@ export default function RecentReviewItem({ review }: { review: Review }) {
                 {getDisplayNickname(review.user)}
               </span>
             ) : (
-              <Link href={`/profile/${review.userId}`} className="text-sm font-medium text-white/90 hover:text-fuchsia-400 transition-colors">
+              <Link href={`/profile/${review.userId}`} prefetch={false} className="text-sm font-medium text-white/90 hover:text-fuchsia-400 transition-colors">
                 {getDisplayNickname(review.user)}
               </Link>
             )}

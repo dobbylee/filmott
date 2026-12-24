@@ -48,7 +48,7 @@ export default function CommentList({
                   {getDisplayNickname(c.user)}
                 </span>
               ) : (
-                <Link href={`/profile/${c.userId}`} className="text-sm font-medium hover:text-fuchsia-400 transition-colors">
+                <Link href={`/profile/${c.userId}`} prefetch={false} className="text-sm font-medium hover:text-fuchsia-400 transition-colors">
                   {getDisplayNickname(c.user)}
                 </Link>
               )}

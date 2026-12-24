@@ -54,7 +54,7 @@ export default function UserAvatar({ user, size = 'md', linkToProfile = false, u
 
   if (linkToProfile && userId && !deleted) {
     return (
-      <Link href={`/profile/${userId}`} className="flex-shrink-0">
+      <Link href={`/profile/${userId}`} prefetch={false} className="flex-shrink-0">
         {avatar}
       </Link>
     );

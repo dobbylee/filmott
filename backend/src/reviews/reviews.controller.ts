@@ -11,6 +11,7 @@ import {
   ParseIntPipe,
   BadRequestException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import { ReviewsService } from './reviews.service';
 import { ReviewCommentsService } from './review-comments.service';
@@ -121,6 +122,7 @@ export class ReviewsController {
 
   @Get('user/:userId')
   @UseGuards(ClientIpThrottlerGuard)
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
   async findByUser(
     @Param('userId', ParseIntPipe) userId: number,
     @Query('page') page?: string,

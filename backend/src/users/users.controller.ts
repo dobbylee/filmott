@@ -147,6 +147,7 @@ export class UsersController {
   // 주의: :id 와일드카드이므로 고정 경로(me, admin, check-nickname) 아래에 배치
   @Get(':id/profile')
   @UseGuards(ClientIpThrottlerGuard)
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
   async getPublicProfile(@Param('id', ParseIntPipe) id: number) {
     return this.usersService.getPublicProfile(id);
   }
