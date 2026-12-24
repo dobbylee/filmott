@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+// 화면 갱신이 멈춰도 이를 기다리는 사용자 요청까지 붙잡지 않게 한다.
+const REVALIDATE_TIMEOUT_MS = 3000;
+
 @Injectable()
 export class RevalidateService {
   private readonly logger = new Logger(RevalidateService.name);
@@ -39,6 +42,7 @@ export class RevalidateService {
           Authorization: `Bearer ${this.revalidateSecret}`,
         },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REVALIDATE_TIMEOUT_MS),
       });
       if (!response.ok) {
         this.logger.warn(`캐시 갱신 실패 (${path}): HTTP ${response.status}`);

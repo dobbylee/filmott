@@ -12,6 +12,7 @@ import { User, SafeUser } from './user.entity';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { Review } from '../reviews/review.entity';
 import { Watchlist } from '../watchlist/watchlist.entity';
+import { RevalidateService } from '../integrations/frontend-cache/revalidate.service';
 import { R2StorageService } from '../integrations/r2/r2-storage.service';
 import { AuthProvider } from './enums/auth-provider.enum';
 import { UserStatus } from './enums/user-status.enum';
@@ -63,7 +64,31 @@ export class UsersService {
     @InjectRepository(Watchlist)
     private readonly watchlistRepo: Repository<Watchlist>,
     private readonly r2Storage: R2StorageService,
+    private readonly revalidateService: RevalidateService,
   ) {}
+
+  /**
+   * 닉네임·이미지·상태는 저장된 최근 리뷰와 작품 리뷰 화면에도 들어 있어 함께 갱신한다.
+   * 갱신에 실패해도 이미 끝난 사용자 변경은 실패시키지 않는다.
+   */
+  private async refreshReviewPages(userId: number): Promise<void> {
+    try {
+      const reviews = await this.reviewRepo.find({
+        select: { id: true, contentId: true },
+        where: { userId },
+      });
+      if (reviews.length === 0) return;
+      const contentIds = [...new Set(reviews.map((r) => r.contentId))];
+      await this.revalidateService.revalidatePath('/', [
+        'recent-reviews',
+        ...contentIds.map((id) => `content-reviews:${id}`),
+      ]);
+    } catch (error) {
+      this.logger.warn(
+        `리뷰 화면 갱신 실패 (user ${userId}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 
   /**
    * 닉네임으로 사용자 조회 (DELETED 제외)
@@ -231,6 +256,8 @@ export class UsersService {
       throw new NotFoundException('사용자를 찾을 수 없습니다.');
     }
 
+    const previousNickname = user.nickname;
+
     // Handle nickname change
     if (updateUserDto.nickname && updateUserDto.nickname !== user.nickname) {
       if (this.isReservedNickname(updateUserDto.nickname)) {
@@ -266,6 +293,9 @@ export class UsersService {
     }
 
     const savedUser = await this.usersRepo.save(user);
+    if (savedUser.nickname !== previousNickname) {
+      await this.refreshReviewPages(id);
+    }
     return this.toSafeUser(savedUser);
   }
 
@@ -293,6 +323,7 @@ export class UsersService {
     user.providerId = null;
     user.status = UserStatus.DELETED;
     await this.usersRepo.save(user);
+    await this.refreshReviewPages(id);
   }
 
   /**
@@ -379,6 +410,7 @@ export class UsersService {
       await this.refreshTokenRepo.delete({ userId });
     }
 
+    await this.refreshReviewPages(userId);
     return this.toSafeUser(savedUser);
   }
 
@@ -434,6 +466,7 @@ export class UsersService {
       await this.cleanUpAfterFailedSave(userId, key, profileImage);
       throw error;
     }
+    await this.refreshReviewPages(userId);
     if (oldKey) await this.deleteUnusedImage(oldKey);
     return this.toSafeUser({ ...user, profileImage });
   }
@@ -494,6 +527,7 @@ export class UsersService {
 
     // undefined는 TypeORM이 저장하지 않아 삭제한 파일의 주소가 DB에 남는다.
     await this.saveProfileImage(userId, null);
+    await this.refreshReviewPages(userId);
     return this.toSafeUser({ ...user, profileImage: null });
   }
 

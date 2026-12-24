@@ -6,6 +6,7 @@ import { User } from './user.entity';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { Review } from '../reviews/review.entity';
 import { Watchlist } from '../watchlist/watchlist.entity';
+import { RevalidateService } from '../integrations/frontend-cache/revalidate.service';
 import { R2StorageService } from '../integrations/r2/r2-storage.service';
 import { AuthProvider } from './enums/auth-provider.enum';
 import { UserStatus } from './enums/user-status.enum';
@@ -55,6 +56,7 @@ describe('UsersService', () => {
 
   const mockReviewRepo = {
     count: jest.fn(),
+    find: jest.fn(),
   };
 
   const mockWatchlistQueryBuilder = {
@@ -75,7 +77,10 @@ describe('UsersService', () => {
     getPublicUrl: jest.fn().mockReturnValue('https://test.r2.dev'),
   };
 
+  const mockRevalidateService = { revalidatePath: jest.fn() };
+
   beforeEach(async () => {
+    mockReviewRepo.find.mockResolvedValue([]);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
@@ -87,6 +92,7 @@ describe('UsersService', () => {
         { provide: getRepositoryToken(Review), useValue: mockReviewRepo },
         { provide: getRepositoryToken(Watchlist), useValue: mockWatchlistRepo },
         { provide: R2StorageService, useValue: mockR2Storage },
+        { provide: RevalidateService, useValue: mockRevalidateService },
       ],
     }).compile();
 
@@ -921,6 +927,66 @@ describe('UsersService', () => {
       await expect(service.updateProfileImage(999, mockFile)).rejects.toThrow(
         NotFoundException,
       );
+    });
+  });
+
+  describe('리뷰 화면 갱신', () => {
+    const changes: [string, () => Promise<unknown>][] = [
+      [
+        '이미지 변경',
+        () =>
+          service.updateProfileImage(1, {
+            buffer: Buffer.from('GIF89a'),
+            mimetype: 'image/gif',
+            size: 6,
+          } as Express.Multer.File),
+      ],
+      ['이미지 삭제', () => service.removeProfileImage(1)],
+      ['닉네임 변경', () => service.update(1, { nickname: '새이름' })],
+      ['탈퇴', () => service.deactivate(1)],
+      ['정지', () => service.updateStatusByAdmin(1, UserStatus.SUSPENDED)],
+    ];
+
+    beforeEach(() => {
+      mockUsersRepo.findOne
+        .mockResolvedValue(null)
+        .mockResolvedValueOnce({ id: 1, nickname: '이전이름' });
+      mockUsersRepo.save.mockImplementation((u: unknown) => Promise.resolve(u));
+      mockR2Storage.upload.mockResolvedValue('https://test.r2.dev/p.webp');
+    });
+
+    it.each(changes)(
+      '%s 후 최근 리뷰와 리뷰를 쓴 작품을 갱신해야 한다',
+      async (_name, change) => {
+        mockReviewRepo.find.mockResolvedValue([
+          { id: 1, contentId: 7 },
+          { id: 2, contentId: 9 },
+          { id: 3, contentId: 7 },
+        ]);
+
+        await change();
+
+        expect(mockRevalidateService.revalidatePath.mock.calls).toEqual([
+          ['/', ['recent-reviews', 'content-reviews:7', 'content-reviews:9']],
+        ]);
+      },
+    );
+
+    it.each(changes)(
+      '%s은 갱신 대상 조회가 실패해도 성공해야 한다',
+      async (_name, change) => {
+        mockReviewRepo.find.mockRejectedValue(new Error('조회 실패'));
+        await expect(change()).resolves.not.toThrow();
+      },
+    );
+
+    it('리뷰가 없거나 닉네임이 그대로면 갱신하지 않아야 한다', async () => {
+      await service.removeProfileImage(1);
+      mockReviewRepo.find.mockResolvedValue([{ id: 1, contentId: 7 }]);
+      mockUsersRepo.findOne.mockResolvedValueOnce({ id: 1, nickname: '같음' });
+      await service.update(1, { nickname: '같음' });
+
+      expect(mockRevalidateService.revalidatePath).not.toHaveBeenCalled();
     });
   });
 

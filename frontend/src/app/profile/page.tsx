@@ -9,6 +9,7 @@ import NicknameEditor from '@/components/profile/NicknameEditor';
 import WatchlistStats from '@/components/profile/WatchlistStats';
 import OttSubscriptions from '@/components/profile/OttSubscriptions';
 import DeleteAccountSection from '@/components/profile/DeleteAccountSection';
+import type { User } from '@/types/auth';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -27,6 +28,12 @@ export default function ProfilePage() {
       router.replace('/');
     }
   }, [user, isLoading, router, openAuthModal]);
+
+  // 이미 받아 둔 메인·작품 화면에도 새 닉네임과 이미지가 나오도록 화면 캐시를 비운다.
+  const handleProfileChange = (updatedUser: User) => {
+    updateUser(updatedUser);
+    router.refresh();
+  };
 
   const handleLogout = async () => {
     const loggedOut = await logout();
@@ -52,10 +59,10 @@ export default function ProfilePage() {
       {/* 프로필 헤더 */}
       <div className="flex flex-col items-center pt-4 pb-6">
         {/* 아바타 */}
-        <ProfileImageUploader user={user} updateUser={updateUser} />
+        <ProfileImageUploader user={user} updateUser={handleProfileChange} />
 
         {/* 닉네임 */}
-        <NicknameEditor user={user} updateUser={updateUser} />
+        <NicknameEditor user={user} updateUser={handleProfileChange} />
 
         <p className="mt-1 text-sm text-white/40">{user.email}</p>
       </div>

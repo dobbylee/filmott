@@ -80,6 +80,28 @@ describe('RevalidateService', () => {
       service = module.get<RevalidateService>(RevalidateService);
     });
 
+    it('frontend가 응답하지 않으면 3초 뒤 포기하고 호출자를 실패시키지 않아야 한다', async () => {
+      const timeout = new AbortController();
+      const timeoutSpy = jest
+        .spyOn(AbortSignal, 'timeout')
+        .mockReturnValue(timeout.signal);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      jest.spyOn(global, 'fetch').mockImplementation(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new Error('시간 초과')),
+            );
+          }),
+      );
+
+      const pending = service.revalidatePath('/');
+      timeout.abort();
+
+      await expect(pending).resolves.toBeUndefined();
+      expect(timeoutSpy).toHaveBeenCalledWith(3000);
+    });
+
     it('올바른 URL과 body로 fetch를 호출해야 한다', async () => {
       const fetchSpy = jest
         .spyOn(global, 'fetch')

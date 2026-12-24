@@ -18,6 +18,8 @@ export default function DeleteAccountSection() {
       const loggedOut = await logout();
       if (loggedOut) {
         router.push('/');
+        // 이미 받아 둔 메인 화면에 탈퇴 전 닉네임이 남지 않게 한다.
+        router.refresh();
       }
     } catch (err) {
       setError(getErrorMessage(err));
