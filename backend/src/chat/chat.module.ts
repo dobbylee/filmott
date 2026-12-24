@@ -12,12 +12,15 @@ import { IntentAnalyzerService } from './intent-analyzer';
 import { ChatContextService } from './chat-context.service';
 import { AnonymousChatQuotaService } from './anonymous-chat-quota.service';
 import { ChatResponseStreamService } from './chat-response-stream.service';
+import { ChatMetrics } from './chat-metrics';
+import { MonitoringModule } from '../monitoring/monitoring.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Content, Watchlist, Review, User]),
     OpenAIModule,
     RecommendationModule,
+    MonitoringModule,
   ],
   controllers: [ChatController],
   providers: [
@@ -26,6 +29,7 @@ import { ChatResponseStreamService } from './chat-response-stream.service';
     ChatContextService,
     ChatResponseStreamService,
     AnonymousChatQuotaService,
+    ChatMetrics,
   ],
 })
 export class ChatModule {}

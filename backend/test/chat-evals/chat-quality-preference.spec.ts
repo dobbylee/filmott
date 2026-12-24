@@ -12,6 +12,8 @@ import type { ContentMetadataService } from '../../src/recommendation/content-me
 
 import type { IntentAnalyzerService } from '../../src/chat/intent-analyzer';
 import { RecommendationCandidateService } from '../../src/recommendation/recommendation-candidate.service';
+import { ChatMetrics } from '../../src/chat/chat-metrics';
+import { MetricsRegistry } from '../../src/monitoring/metrics-registry';
 
 const mockStreamCreate = jest.fn();
 
@@ -112,6 +114,7 @@ describe('채팅 품질 개인화 merge/relaxation contract', () => {
         new ChatResponseStreamService(
           new OpenAIChatClient(new OpenAISdkProvider(configService)),
         ),
+        new ChatMetrics(new MetricsRegistry()),
       );
       mockStreamCreate.mockReturnValueOnce(createResponseStream());
 

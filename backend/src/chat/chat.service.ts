@@ -24,6 +24,7 @@ import { ChatContextService } from './chat-context.service';
 import { RecommendationCandidateService } from '../recommendation/recommendation-candidate.service';
 import type { RecommendationRerankContext } from '../recommendation/recommendation.types';
 import { ChatResponseStreamService } from './chat-response-stream.service';
+import { ChatMetrics, type ChatRequestTimer } from './chat-metrics';
 
 const OPENAI_CHAT_MAX_ATTEMPTS = 2;
 const STRUCTURED_RESPONSE_RETRY_INSTRUCTION = `
@@ -56,6 +57,7 @@ export class ChatService {
     private readonly chatContextService: ChatContextService,
     private readonly recommendationCandidateService: RecommendationCandidateService,
     private readonly chatResponseStreamService: ChatResponseStreamService,
+    private readonly chatMetrics: ChatMetrics,
   ) {}
 
   async sendMessageStream(
@@ -66,13 +68,54 @@ export class ChatService {
     signal?: AbortSignal,
   ): Promise<void> {
     if (signal?.aborted) return;
-    const signalArgs: [] | [AbortSignal] = signal ? [signal] : [];
 
     if (!this.chatResponseStreamService.isAvailable()) {
       throw new BadRequestException('AI 추천 기능이 현재 비활성화 상태입니다.');
     }
 
+    // 단계별 시간과 종료 상태를 기록한다. 중단·실패한 단계의 시간은 남기지 않는다.
+    // 완료는 done을 실제로 보낸 요청만이다. 중단 뒤 throw된 오류는 실패가 아닌 중단이다.
+    const timer = this.chatMetrics.startRequest();
+    let doneSent = false;
+    const timedEmit: SseEmitter = (event, data) => {
+      if (!signal?.aborted) {
+        if (event === 'text') timer.markText();
+        // 지워진 본문은 첫 글자로 세지 않고, 다음 본문부터 다시 잰다.
+        if (event === 'reset') timer.resetText();
+        if (event === 'done') doneSent = true;
+      }
+      emit(event, data);
+    };
+    try {
+      await this.streamMessage(
+        userId,
+        content,
+        history,
+        timedEmit,
+        signal,
+        timer,
+      );
+    } catch (error) {
+      timer.finish(signal?.aborted ? 'aborted' : 'failed');
+      throw error;
+    }
+    timer.finish(
+      doneSent ? 'completed' : signal?.aborted ? 'aborted' : 'failed',
+    );
+  }
+
+  private async streamMessage(
+    userId: number | null,
+    content: string,
+    history: ChatHistoryMessageDto[],
+    emit: SseEmitter,
+    signal: AbortSignal | undefined,
+    timer: ChatRequestTimer,
+  ): Promise<void> {
+    const signalArgs: [] | [AbortSignal] = signal ? [signal] : [];
+
     // 1. 사용자 컨텍스트와 OTT 구독 정보 수집
+    const endContextStage = timer.startStage('context');
     const { userContext, subscribedOtts } =
       await this.chatContextService.buildChatContext(userId);
     if (signal?.aborted) return;
@@ -80,6 +123,7 @@ export class ChatService {
     // 2. 대화 맥락을 합쳐서 벡터 검색 (전체 user 메시지 + 현재 메시지)
     const hasMetadata = await this.metadataService.hasAnyMetadata();
     if (signal?.aborted) return;
+    endContextStage();
     let similarContents: SimilarContent[] = [];
     let intent: ParsedIntent = {
       ottProviderNames: [],
@@ -102,12 +146,14 @@ export class ChatService {
       const searchQuery = userMessages.join(' ');
 
       // 3. LLM 의도 분석 → 최근 대화 맥락 포함 (멀티턴)
+      const endIntentStage = timer.startStage('intent');
       intent = await this.intentAnalyzer.analyzeIntent(
         content,
         history,
         ...signalArgs,
       );
       if (signal?.aborted) return;
+      endIntentStage();
 
       // 4. ParsedIntent → ContentSearchFilters 변환
       const filters = buildFiltersFromIntent(intent);
@@ -118,13 +164,19 @@ export class ChatService {
         intent,
       );
 
-      // 6. 참조 작품 임베딩 해결
+      // 6. 참조 작품 임베딩 해결. 참조 작품이 없으면 바로 끝나므로 시간을 남기지 않는다.
+      const endReferenceStage =
+        intent.referenceTitles.length > 0
+          ? timer.startStage('reference')
+          : undefined;
       const referenceResult =
         await this.recommendationCandidateService.resolveReferenceEmbedding(
           intent.referenceTitles,
           ...signalArgs,
         );
       if (signal?.aborted) return;
+      endReferenceStage?.();
+      const endSearchStage = timer.startStage('search');
       const referenceEmbedding = referenceResult?.embedding ?? null;
       const referenceExcludeTmdbIds = referenceResult?.tmdbId
         ? [...userContext.watchedTmdbIds, referenceResult.tmdbId]
@@ -263,6 +315,7 @@ export class ChatService {
         }
       }
       if (signal?.aborted) return;
+      endSearchStage();
     }
 
     // 8. 이전 대화에서 추천한 작품 제목 추출
@@ -298,7 +351,9 @@ export class ChatService {
         StructuredChatStreamAccumulator['finalize']
       >['recommendations'];
     } | null = null;
+    const endAnswerStage = timer.startStage('answer');
     for (let attempt = 0; attempt < OPENAI_CHAT_MAX_ATTEMPTS; attempt += 1) {
+      timer.startAnswerAttempt();
       const attemptSystemPrompt =
         attempt === 0
           ? systemPrompt
@@ -360,6 +415,7 @@ export class ChatService {
       );
     }
     if (signal?.aborted) return;
+    endAnswerStage();
 
     if (resolvedResponse.recommendations.length > 0) {
       emit('recommendations', {

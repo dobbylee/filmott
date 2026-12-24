@@ -59,7 +59,7 @@ describe('실제 AppModule HTTP e2e', () => {
     await request(app.getHttpServer()).get('/api/users/me').expect(401);
   });
 
-  it('내부 endpoint가 실제 앱 프로세스의 메모리만 Prometheus 형식으로 제공해야 한다', async () => {
+  it('내부 endpoint가 실제 앱 프로세스의 메모리와 고정된 이름의 지표만 Prometheus 형식으로 제공해야 한다', async () => {
     const response = await request(app.getHttpServer())
       .get('/api/internal/metrics?user=private-query')
       .set('Cookie', 'secret=private-cookie')
@@ -70,15 +70,59 @@ describe('실제 AppModule HTTP e2e', () => {
     const samples = response.text
       .split('\n')
       .filter((line: string) => line && !line.startsWith('#'));
-    expect(samples).toHaveLength(3);
     const values = Object.fromEntries(
       samples.map((line: string) => line.split(' ')),
     ) as Record<string, string>;
-    expect(Object.keys(values).sort()).toEqual([
+    // 요청 전에는 메모리 gauge와 stage·outcome label이 없는 채팅 지표만 보인다.
+    // 새 지표를 만들면 이 목록을 바꾼다. Alloy는 filmott_ 접두사로 이름을 허용하므로
+    // 함께 확인할 것은 label 이름(le·stage·outcome·cache·task)뿐이다.
+    expect(
+      [
+        ...new Set(Object.keys(values).map((key) => key.replace(/\{.*$/, ''))),
+      ].sort(),
+    ).toEqual([
+      'filmott_chat_answer_first_text_seconds_bucket',
+      'filmott_chat_answer_first_text_seconds_count',
+      'filmott_chat_answer_first_text_seconds_sum',
+      'filmott_chat_answer_retries_total',
+      'filmott_chat_first_text_seconds_bucket',
+      'filmott_chat_first_text_seconds_count',
+      'filmott_chat_first_text_seconds_sum',
+      'filmott_chat_requests_in_flight',
       'filmott_node_heap_limit_bytes',
       'filmott_node_heap_used_bytes',
       'filmott_process_resident_memory_bytes',
     ]);
+    // 아직 sample이 없는 stage·outcome 지표도 TYPE 줄로 이름과 종류를 고정한다.
+    expect(
+      response.text
+        .split('\n')
+        .filter((line: string) => line.startsWith('# TYPE '))
+        .sort(),
+    ).toEqual([
+      '# TYPE filmott_chat_answer_first_text_seconds histogram',
+      '# TYPE filmott_chat_answer_retries_total counter',
+      '# TYPE filmott_chat_first_text_seconds histogram',
+      '# TYPE filmott_chat_request_duration_seconds histogram',
+      '# TYPE filmott_chat_requests_in_flight gauge',
+      '# TYPE filmott_chat_stage_duration_seconds histogram',
+      '# TYPE filmott_node_heap_limit_bytes gauge',
+      '# TYPE filmott_node_heap_used_bytes gauge',
+      '# TYPE filmott_process_resident_memory_bytes gauge',
+    ]);
+    // Alloy 허용 목록(filmott_ 접두사, le·stage·outcome·cache·task label)을 벗어나면 수집에서 빠진다.
+    for (const name of Object.keys(values)) {
+      expect(name).toMatch(/^filmott_[a-z_]+(\{[^}]*\})?$/);
+      const labels = [...name.matchAll(/([a-z_]+)="/g)].map(
+        (match) => match[1],
+      );
+      expect(
+        labels.filter(
+          (label) =>
+            !['le', 'stage', 'outcome', 'cache', 'task'].includes(label),
+        ),
+      ).toEqual([]);
+    }
     expect(Number(values.filmott_node_heap_limit_bytes)).toBe(
       getHeapStatistics().heap_size_limit,
     );

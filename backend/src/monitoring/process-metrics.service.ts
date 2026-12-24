@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { getHeapStatistics } from 'node:v8';
-import { Gauge, Registry } from '@prometheus-io/client';
+import { Gauge, type Registry } from '@prometheus-io/client';
+import { MetricsRegistry } from './metrics-registry';
 
 @Injectable()
 export class ProcessMetricsService {
-  private readonly registry = new Registry();
+  private readonly registry: Registry;
 
-  constructor() {
+  constructor(metricsRegistry: MetricsRegistry) {
+    this.registry = metricsRegistry.registry;
     new Gauge({
       name: 'filmott_node_heap_used_bytes',
       help: 'Bytes used by the application V8 heap.',

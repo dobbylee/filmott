@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { OpenAIModule } from '../integrations/openai/openai.module';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ChatService } from './chat.service';
 import { ContentMetadataService } from '../recommendation/content-metadata.service';
@@ -21,6 +21,9 @@ import { User } from '../users/user.entity';
 import { Content } from '../contents/content.entity';
 import { UserPreference } from './user-preference';
 import { CHAT_RESPONSE_FORMAT } from './structured-chat-response';
+import { ChatMetrics } from './chat-metrics';
+import { MetricsRegistry } from '../monitoring/metrics-registry';
+import { Gauge, Histogram } from '@prometheus-io/client';
 
 // extractUserPreference mock
 const mockExtractUserPreference = jest.fn<UserPreference, []>();
@@ -208,6 +211,8 @@ describe('ChatService', () => {
     );
   };
 
+  let metricsRegistry: MetricsRegistry;
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       imports: [OpenAIModule],
@@ -216,6 +221,8 @@ describe('ChatService', () => {
         ChatContextService,
         RecommendationCandidateService,
         ChatResponseStreamService,
+        ChatMetrics,
+        MetricsRegistry,
         { provide: ContentMetadataService, useValue: mockMetadataService },
         {
           provide: RecommendationSearchService,
@@ -243,6 +250,7 @@ describe('ChatService', () => {
       .compile();
 
     service = module.get<ChatService>(ChatService);
+    metricsRegistry = module.get(MetricsRegistry);
     recommendationCandidateService = module.get<RecommendationCandidateService>(
       RecommendationCandidateService,
     );
@@ -1643,6 +1651,8 @@ describe('ChatService', () => {
           ChatContextService,
           RecommendationCandidateService,
           ChatResponseStreamService,
+          ChatMetrics,
+          MetricsRegistry,
           { provide: ContentMetadataService, useValue: mockMetadataService },
           {
             provide: RecommendationSearchService,
@@ -2278,6 +2288,451 @@ describe('ChatService', () => {
       // '공포'는 명시적 요청 장르이므로 excludeGenres에서 제거
       expect(calledFilters.genres).toEqual(['공포']);
       expect(calledFilters.excludeGenres).toEqual(['스릴러']);
+    });
+
+    describe('응답 시간 계측', () => {
+      const candidate: SimilarContent = {
+        contentId: 1,
+        tmdbId: 496243,
+        contentType: 'movie',
+        title: '기생충',
+        posterUrl: '/poster.jpg',
+        genres: [{ id: 18, name: '드라마' }],
+        voteAverage: 8.6,
+        description: '어두운 스릴러',
+        similarity: 0.95,
+        director: '봉준호',
+        originCountry: 'KR',
+        overview: null,
+      };
+      const validAnswer = structuredResponse(
+        [{ tmdbId: 496243, contentType: 'movie', reason: '걸작입니다.' }],
+        '추천해 드릴게요!',
+      );
+      const sampleValues = async () =>
+        Object.fromEntries(
+          (await metricsRegistry.registry.metrics())
+            .split('\n')
+            .filter((line) => line && !line.startsWith('#'))
+            .map((line) => {
+              const separator = line.lastIndexOf(' ');
+              return [
+                line.slice(0, separator),
+                Number(line.slice(separator + 1)),
+              ];
+            }),
+        ) as Record<string, number | undefined>;
+      const stageCount = (
+        values: Record<string, number | undefined>,
+        stage: string,
+      ) =>
+        values[`filmott_chat_stage_duration_seconds_count{stage="${stage}"}`];
+      const requestCount = (
+        values: Record<string, number | undefined>,
+        outcome: string,
+      ) =>
+        values[
+          `filmott_chat_request_duration_seconds_count{outcome="${outcome}"}`
+        ];
+
+      it('완료된 요청은 네 단계와 첫 글자, 완료 시간을 한 번씩 기록해야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        // 본문 조각이 여러 번 나가도 첫 글자는 한 번만 기록한다.
+        mockStreamingResponse([
+          validAnswer.slice(0, 40),
+          validAnswer.slice(40, 90),
+          validAnswer.slice(90),
+        ]);
+        const events: string[] = [];
+
+        await service.sendMessageStream(1, '추천해줘', [], (event) =>
+          events.push(event),
+        );
+
+        expect(events.filter((event) => event === 'text').length).toBe(
+          events.length - 2,
+        );
+        expect(events.slice(-2)).toEqual(['recommendations', 'done']);
+        const values = await sampleValues();
+        for (const stage of ['context', 'intent', 'search', 'answer']) {
+          expect(stageCount(values, stage)).toBe(1);
+        }
+        // 참조 작품이 없으면 참조 임베딩 단계는 기록하지 않는다.
+        expect(stageCount(values, 'reference')).toBeUndefined();
+        expect(values.filmott_chat_first_text_seconds_count).toBe(1);
+        expect(values.filmott_chat_answer_first_text_seconds_count).toBe(1);
+        expect(requestCount(values, 'completed')).toBe(1);
+        expect(requestCount(values, 'failed')).toBeUndefined();
+        expect(requestCount(values, 'aborted')).toBeUndefined();
+        expect(values.filmott_chat_requests_in_flight).toBe(0);
+        expect(values.filmott_chat_answer_retries_total).toBe(0);
+      });
+
+      it('검색이 실패하면 실패로 끝내고 끝나지 않은 단계 시간은 남기지 않아야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockRejectedValue(
+          new Error('search failed'),
+        );
+        let inFlightDuringSearch: number | undefined;
+        mockRecommendationSearchService.searchSimilar.mockImplementationOnce(
+          async () => {
+            inFlightDuringSearch = (await sampleValues())
+              .filmott_chat_requests_in_flight;
+            throw new Error('search failed');
+          },
+        );
+
+        await expect(
+          service.sendMessageStream(1, '추천해줘', [], jest.fn()),
+        ).rejects.toThrow('search failed');
+
+        expect(inFlightDuringSearch).toBe(1);
+        const values = await sampleValues();
+        expect(stageCount(values, 'context')).toBe(1);
+        expect(stageCount(values, 'intent')).toBe(1);
+        expect(stageCount(values, 'search')).toBeUndefined();
+        expect(stageCount(values, 'answer')).toBeUndefined();
+        expect(values.filmott_chat_first_text_seconds_count).toBe(0);
+        expect(requestCount(values, 'failed')).toBe(1);
+        expect(requestCount(values, 'completed')).toBeUndefined();
+        expect(values.filmott_chat_requests_in_flight).toBe(0);
+      });
+
+      it('의도 분석 중 연결이 끊기면 중단으로 끝내고 그 단계 시간은 남기지 않아야 한다', async () => {
+        setupEmptyUserContext();
+        const controller = new AbortController();
+        mockIntentAnalyzerService.analyzeIntent.mockImplementationOnce(() => {
+          controller.abort();
+          return Promise.resolve({ ...emptyIntent });
+        });
+
+        await service.sendMessageStream(
+          1,
+          '추천해줘',
+          [],
+          jest.fn(),
+          controller.signal,
+        );
+
+        const values = await sampleValues();
+        expect(stageCount(values, 'context')).toBe(1);
+        expect(stageCount(values, 'intent')).toBeUndefined();
+        expect(requestCount(values, 'aborted')).toBe(1);
+        expect(requestCount(values, 'completed')).toBeUndefined();
+        expect(values.filmott_chat_requests_in_flight).toBe(0);
+      });
+
+      it('답변 스트림이 중단 오류를 던져도 실패가 아닌 중단으로 기록해야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        const controller = new AbortController();
+        mockStreamCreate.mockImplementationOnce(() => {
+          controller.abort();
+          throw new Error('Request was aborted.');
+        });
+
+        await service
+          .sendMessageStream(1, '추천해줘', [], jest.fn(), controller.signal)
+          .catch(() => undefined);
+
+        const values = await sampleValues();
+        expect(requestCount(values, 'aborted')).toBe(1);
+        expect(requestCount(values, 'failed')).toBeUndefined();
+        expect(stageCount(values, 'answer')).toBeUndefined();
+        expect(values.filmott_chat_requests_in_flight).toBe(0);
+      });
+
+      it('답변을 다시 생성하면 재생성 횟수를 세고 답변 단계는 한 번만 기록해야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        mockStreamCreate
+          .mockImplementationOnce(() =>
+            createChatStream([
+              structuredResponse(
+                [{ tmdbId: 999, contentType: 'movie', reason: '후보 밖' }],
+                '',
+              ),
+            ]),
+          )
+          .mockImplementationOnce(() => createChatStream([validAnswer]));
+        const events: string[] = [];
+
+        await service.sendMessageStream(1, '추천해줘', [], (event) =>
+          events.push(event),
+        );
+
+        expect(events.at(-1)).toBe('done');
+        const values = await sampleValues();
+        expect(values.filmott_chat_answer_retries_total).toBe(1);
+        expect(stageCount(values, 'answer')).toBe(1);
+        expect(values.filmott_chat_first_text_seconds_count).toBe(1);
+        expect(requestCount(values, 'completed')).toBe(1);
+      });
+
+      describe('재생성 뒤 첫 글자', () => {
+        const youth: SimilarContent = {
+          ...candidate,
+          tmdbId: 123,
+          title: '청춘',
+        };
+        // 후보 밖 최종 답변이라 검증에 실패하지만, 부분 snapshot은 화면에 먼저 나간다.
+        const partialThenInvalid = (secondsUntilText: number) => () => {
+          now += secondsUntilText * 1000;
+          return createParsedChatStream([
+            {
+              content: structuredResponse(
+                [{ tmdbId: 999, contentType: 'movie', reason: '후보 밖' }],
+                '',
+              ),
+              parsed: {
+                recommendations: [
+                  {
+                    tmdbId: 123,
+                    contentType: 'movie',
+                    reason: '지워질 이유입니다.',
+                  },
+                ],
+                message: '',
+              },
+            },
+          ]);
+        };
+        const valid = (secondsUntilText: number) => () => {
+          now += secondsUntilText * 1000;
+          const recommendations = [
+            { tmdbId: 123, contentType: 'movie' as const, reason: '남는 이유' },
+          ];
+          return createParsedChatStream([
+            {
+              content: structuredResponse(recommendations, ''),
+              parsed: { recommendations, message: '' },
+            },
+          ]);
+        };
+        let now: number;
+
+        beforeEach(() => {
+          now = 50_000;
+          jest.spyOn(performance, 'now').mockImplementation(() => now);
+          setupEmptyUserContext();
+          mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+            youth,
+          ]);
+        });
+        afterEach(() => jest.restoreAllMocks());
+
+        it('지워진 1차 본문이 아닌 최종 답변의 첫 본문 기준으로 한 번만 기록해야 한다', async () => {
+          mockStreamCreate
+            .mockImplementationOnce(partialThenInvalid(3))
+            .mockImplementationOnce(valid(4));
+          const events: string[] = [];
+
+          await service.sendMessageStream(
+            1,
+            '청춘 영화 추천해줘',
+            [],
+            (event) => events.push(event),
+          );
+
+          expect(events).toEqual([
+            'text',
+            'reset',
+            'text',
+            'recommendations',
+            'done',
+          ]);
+          const values = await sampleValues();
+          // 요청 시작부터 7초(1차 3초 + 2차 4초), 재생성 호출 시작부터 4초.
+          expect(values.filmott_chat_first_text_seconds_sum).toBe(7);
+          expect(values.filmott_chat_first_text_seconds_count).toBe(1);
+          expect(values.filmott_chat_answer_first_text_seconds_sum).toBe(4);
+          expect(values.filmott_chat_answer_first_text_seconds_count).toBe(1);
+          expect(values.filmott_chat_answer_retries_total).toBe(1);
+        });
+
+        it('재생성도 실패해 본문이 모두 지워지면 첫 글자 시간을 남기지 않아야 한다', async () => {
+          mockStreamCreate
+            .mockImplementationOnce(partialThenInvalid(3))
+            .mockImplementationOnce(partialThenInvalid(4));
+          const events: string[] = [];
+
+          await expect(
+            service.sendMessageStream(1, '청춘 영화 이야기해줘', [], (event) =>
+              events.push(event),
+            ),
+          ).rejects.toThrow('AI 응답 형식이 올바르지 않습니다');
+
+          expect(events).toEqual(['text', 'reset', 'text', 'reset']);
+          const values = await sampleValues();
+          expect(values.filmott_chat_first_text_seconds_count).toBe(0);
+          expect(values.filmott_chat_answer_first_text_seconds_count).toBe(0);
+          expect(requestCount(values, 'failed')).toBe(1);
+          expect(
+            values[
+              'filmott_chat_request_duration_seconds_sum{outcome="failed"}'
+            ],
+          ).toBe(7);
+        });
+      });
+
+      it('참조 작품이 있으면 참조 임베딩과 후보 검색을 나눠 기록해야 한다', async () => {
+        setupEmptyUserContext();
+        mockIntentAnalyzerService.analyzeIntent.mockResolvedValue({
+          ...emptyIntent,
+          referenceTitles: ['기생충'],
+        });
+        jest
+          .spyOn(recommendationCandidateService, 'resolveReferenceEmbedding')
+          .mockResolvedValue(null);
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        mockStreamingResponse([validAnswer]);
+
+        await service.sendMessageStream(1, '기생충 같은 영화', [], jest.fn());
+
+        const values = await sampleValues();
+        expect(stageCount(values, 'reference')).toBe(1);
+        expect(stageCount(values, 'search')).toBe(1);
+        expect(requestCount(values, 'completed')).toBe(1);
+      });
+
+      it('done을 보낸 직후 연결이 끊겨도 완료로 기록해야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        mockStreamingResponse([validAnswer]);
+        const controller = new AbortController();
+        const events: string[] = [];
+
+        await service.sendMessageStream(
+          1,
+          '추천해줘',
+          [],
+          (event) => {
+            events.push(event);
+            if (event === 'done') controller.abort();
+          },
+          controller.signal,
+        );
+
+        expect(events.at(-1)).toBe('done');
+        const values = await sampleValues();
+        expect(requestCount(values, 'completed')).toBe(1);
+        expect(requestCount(values, 'aborted')).toBeUndefined();
+      });
+
+      it('답변 중 연결이 끊겨 done을 보내지 못하면 중단으로 기록해야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        mockStreamingResponse([
+          validAnswer.slice(0, 60),
+          validAnswer.slice(60),
+        ]);
+        const controller = new AbortController();
+        const events: string[] = [];
+
+        await service.sendMessageStream(
+          1,
+          '추천해줘',
+          [],
+          (event) => {
+            events.push(event);
+            if (event === 'text') controller.abort();
+          },
+          controller.signal,
+        );
+
+        expect(events).not.toContain('done');
+        const values = await sampleValues();
+        expect(requestCount(values, 'aborted')).toBe(1);
+        // 화면에 본문이 나갔어도 끝나지 않은 답변은 첫 글자 시간으로 남기지 않는다.
+        expect(values.filmott_chat_first_text_seconds_count).toBe(0);
+        expect(requestCount(values, 'completed')).toBeUndefined();
+        expect(stageCount(values, 'answer')).toBeUndefined();
+      });
+
+      it('지표 기록이 실패해도 채팅 응답은 그대로 끝나야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        mockStreamingResponse([validAnswer]);
+        const metric = (name: string) =>
+          metricsRegistry.registry.getSingleMetric(name);
+        const observe = jest
+          .spyOn(
+            metric('filmott_chat_request_duration_seconds') as Histogram,
+            'observe',
+          )
+          .mockImplementation(() => {
+            throw new TypeError('broken histogram');
+          });
+        const inc = jest
+          .spyOn(metric('filmott_chat_requests_in_flight') as Gauge, 'inc')
+          .mockImplementation(() => {
+            throw new TypeError('broken gauge');
+          });
+        const firstTextObserve = jest
+          .spyOn(
+            metric('filmott_chat_first_text_seconds') as Histogram,
+            'observe',
+          )
+          .mockImplementation(() => {
+            throw new TypeError('broken histogram');
+          });
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const events: string[] = [];
+        let brokenCalls: number[] = [];
+
+        try {
+          await service.sendMessageStream(1, '추천해줘', [], (event) =>
+            events.push(event),
+          );
+        } finally {
+          // mockRestore가 호출 기록을 지우므로 먼저 남긴다.
+          brokenCalls = [observe, inc, firstTextObserve].map(
+            (spy) => spy.mock.calls.length,
+          );
+          observe.mockRestore();
+          inc.mockRestore();
+          firstTextObserve.mockRestore();
+        }
+
+        expect(brokenCalls).toEqual([1, 1, 1]);
+        expect(warn).toHaveBeenCalledTimes(3);
+        warn.mockRestore();
+        expect(events[0]).toBe('text');
+        expect(events.slice(-2)).toEqual(['recommendations', 'done']);
+        // 늘리지 못한 처리 중 요청 수를 줄이지 않아야 한다.
+        expect((await sampleValues()).filmott_chat_requests_in_flight).toBe(0);
+      });
+
+      it('AI 기능이 꺼져 있으면 요청으로 세지 않아야 한다', async () => {
+        jest
+          .spyOn(ChatResponseStreamService.prototype, 'isAvailable')
+          .mockReturnValueOnce(false);
+
+        await expect(
+          service.sendMessageStream(1, '추천해줘', [], jest.fn()),
+        ).rejects.toThrow('비활성화');
+
+        const values = await sampleValues();
+        expect(requestCount(values, 'failed')).toBeUndefined();
+        expect(values.filmott_chat_requests_in_flight).toBe(0);
+      });
     });
 
     describe('전처리 cancellation', () => {
