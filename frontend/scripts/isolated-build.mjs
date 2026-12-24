@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { cp, lstat, mkdir, mkdtemp, readdir, realpath, rm, symlink } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,23 @@ export async function prepareWorkspace(sourceRoot) {
     await rm(workspace, { recursive: true, force: true });
     throw error;
   }
+}
+
+// build:check는 가짜 DSN으로 빌드해 브라우저 번들에 Sentry 초기화가 들어갔는지 확인한다.
+// 실제 DSN은 쓰지 않으며, 산출물은 검사 후 바로 지운다.
+export const BUILD_CHECK_SENTRY_DSN = 'https://filmott-build-check@example.invalid/0';
+
+export async function assertClientSentryBundled(workspace, dsn = BUILD_CHECK_SENTRY_DSN) {
+  const staticRoot = join(workspace, '.next/static');
+  const entries = await readdir(staticRoot, { recursive: true }).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (!entry.endsWith('.js')) continue;
+    if ((await readFile(join(staticRoot, entry), 'utf8')).includes(dsn)) return;
+  }
+  throw new Error('브라우저 번들에 Sentry 초기화가 없습니다. src/instrumentation-client.ts를 확인하세요.');
 }
 
 function signalChild(child, signal) {
@@ -87,7 +104,9 @@ export async function runIsolated({ sourceRoot = frontendRoot, serve = false } =
       FILMOTT_HARNESS_ROOT: sourceRoot,
       NEXT_TELEMETRY_DISABLED: '1',
     };
-    await run([join(sourceRoot, 'node_modules/next/dist/bin/next'), 'build'], workspace, env);
+    const buildEnv = serve ? env : { ...env, NEXT_PUBLIC_SENTRY_DSN: BUILD_CHECK_SENTRY_DSN };
+    await run([join(sourceRoot, 'node_modules/next/dist/bin/next'), 'build'], workspace, buildEnv);
+    if (!serve) await assertClientSentryBundled(workspace);
     if (serve) {
       const standalone = join(workspace, '.next/standalone', relative(sourceRoot, workspace));
       await cp(join(workspace, '.next/static'), join(standalone, '.next/static'), { recursive: true });

@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import { isAxiosError } from 'axios';
+import { EXPLICIT_REPORT_TAGS } from './sentry-browser';
 
 type AuthFailureFlow =
   | 'admin_login'
@@ -25,8 +26,21 @@ function getAxiosErrorContext(error: unknown) {
   };
 }
 
-function getTags(context: AuthFailureContext): Record<string, string> {
+// 사용자가 입력한 값으로 생기는 실패(잘못된 비밀번호, 닉네임 중복, 요청 제한)는 자주 생기고 예상된 응답이다.
+// 이런 실패는 일반 표본을 타게 하고, 서버 오류·네트워크·예상하지 못한 실패만 표본 없이 보낸다.
+// 세션 복원은 사용자 입력이 없으므로 4xx도 예상하지 못한 실패로 본다.
+const USER_INPUT_FLOWS = new Set<AuthFailureFlow>(['admin_login', 'social_signup_complete']);
+const EXPECTED_INPUT_STATUSES = new Set([400, 401, 409, 422, 429]);
+
+function isExpectedInputFailure(error: unknown, flow: AuthFailureFlow): boolean {
+  if (!USER_INPUT_FLOWS.has(flow) || !isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return status !== undefined && EXPECTED_INPUT_STATUSES.has(status);
+}
+
+function getTags(context: AuthFailureContext, error?: unknown): Record<string, string> {
   return {
+    ...(isExpectedInputFailure(error, context.flow) ? {} : EXPLICIT_REPORT_TAGS),
     feature: 'auth',
     auth_flow: context.flow,
     ...(context.reason ? { auth_error_reason: context.reason } : {}),
@@ -61,7 +75,7 @@ export function captureAuthFailure(
 ) {
   Sentry.captureException(createSanitizedError(error, context.flow), {
     level: 'error',
-    tags: getTags(context),
+    tags: getTags(context, error),
     contexts: {
       auth: getContext(error, context),
     },

@@ -23,6 +23,8 @@ const nextConfig: NextConfig = {
 
 export default withSentryConfig(nextConfig, {
   silent: true,
+  // 브라우저 trace를 쓰지 않으므로 navigation 계측 hook을 두지 않는다.
+  suppressOnRouterTransitionStartWarning: true,
   sourcemaps: {
     disable: true,
   },

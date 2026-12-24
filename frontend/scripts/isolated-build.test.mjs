@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { prepareWorkspace, runIsolated } from './isolated-build.mjs';
+import { BUILD_CHECK_SENTRY_DSN, prepareWorkspace, runIsolated } from './isolated-build.mjs';
 
 test('Playwright가 다른 서버 URL과 겹치는 포트를 거부한다', () => {
   const configUrl = new URL('../playwright.config.ts', import.meta.url).href;
@@ -46,12 +46,40 @@ test('소스와 생성 파일을 격리하고 로컬 환경 파일은 복사하�
   assert.ok(!entries.includes('.harness'));
 });
 
+// 실제 next build처럼 NEXT_PUBLIC_SENTRY_DSN을 브라우저 chunk에 인라인한다.
+const clientSentryChunk = `
+  require('node:fs').mkdirSync('.next/static/chunks', { recursive: true });
+  require('node:fs').writeFileSync('.next/static/chunks/app.js', 'init(' + JSON.stringify(process.env.NEXT_PUBLIC_SENTRY_DSN) + ')');
+`;
+
 test('빌드가 생성 타입을 쓰더라도 개발 산출물은 유지하고 임시 작업을 정리한다', async (t) => {
-  const root = await fixture(t, "require('node:fs').writeFileSync('next-env.d.ts', 'test types');");
+  const root = await fixture(t, "require('node:fs').writeFileSync('next-env.d.ts', 'test types');" + clientSentryChunk);
   await runIsolated({ sourceRoot: root });
   assert.equal(await readFile(join(root, 'next-env.d.ts'), 'utf8'), 'developer types');
   assert.equal(await readFile(join(root, '.next/development-marker'), 'utf8'), 'developer output');
   assert.deepEqual(await readdir(join(root, '.harness')), []);
+});
+
+test('build:check는 가짜 DSN만 주입하고 브라우저 번들에 Sentry 초기화가 없으면 실패한다', async (t) => {
+  const previous = process.env.NEXT_PUBLIC_SENTRY_DSN;
+  process.env.NEXT_PUBLIC_SENTRY_DSN = 'https://real-looking@example.invalid/9';
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_SENTRY_DSN;
+    else process.env.NEXT_PUBLIC_SENTRY_DSN = previous;
+  });
+
+  const bundled = await fixture(t, clientSentryChunk + `
+    require('node:fs').writeFileSync(process.env.FILMOTT_HARNESS_ROOT + '/dsn.txt', process.env.NEXT_PUBLIC_SENTRY_DSN);
+  `);
+  await runIsolated({ sourceRoot: bundled });
+  assert.equal(await readFile(join(bundled, 'dsn.txt'), 'utf8'), BUILD_CHECK_SENTRY_DSN);
+
+  const missing = await fixture(t, `
+    require('node:fs').mkdirSync('.next/static/chunks', { recursive: true });
+    require('node:fs').writeFileSync('.next/static/chunks/app.js', 'no sentry');
+  `);
+  await assert.rejects(runIsolated({ sourceRoot: missing }), /Sentry 초기화가 없습니다/);
+  assert.deepEqual(await readdir(join(missing, '.harness')), []);
 });
 
 test('실패한 빌드는 성공으로 처리하지 않고 작업 디렉터리를 정리한다', async (t) => {
