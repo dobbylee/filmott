@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { AxiosError, AxiosHeaders } from 'axios';
+import { httpHeadersToSpanAttributes } from '@sentry/core';
 import type {
   Breadcrumb,
   Event,
@@ -325,6 +326,58 @@ describe('filterSentryEvent', () => {
       '[REDACTED]',
     );
     expect(sanitized.data['http.method']).toBe('GET');
+  });
+
+  it('SDK가 cookie별 key로 나눈 요청·응답 cookie 값을 모두 가려야 한다', () => {
+    // 설치된 SDK가 incoming request span에 싣는 실제 형태다.
+    // filmott_social_signup은 SDK의 민감 cookie 이름 목록에 없어 SDK가 가리지 않는다.
+    const data = {
+      ...httpHeadersToSpanAttributes({
+        cookie:
+          'filmott_social_signup=signup-cookie-secret; refresh_token=refresh-cookie-secret; theme=dark',
+        'user-agent': 'Mozilla/5.0',
+      }),
+      ...httpHeadersToSpanAttributes(
+        { 'set-cookie': 'filmott_social_signup=set-cookie-secret; Path=/' },
+        false,
+        'response',
+      ),
+    };
+    expect(data).toMatchObject({
+      'http.request.header.cookie.filmott_social_signup':
+        'signup-cookie-secret',
+      'http.response.header.set_cookie.filmott_social_signup':
+        'set-cookie-secret',
+    });
+
+    const event: TransactionEvent = {
+      type: 'transaction',
+      contexts: {
+        trace: {
+          span_id: '0123456789abcdef',
+          trace_id: '0123456789abcdef0123456789abcdef',
+          data,
+        },
+      },
+    };
+    const payload = JSON.stringify(sanitizeSentryTransaction(event));
+    const spanPayload = JSON.stringify(
+      sanitizeSentrySpan({
+        data,
+        span_id: '0123456789abcdef',
+        start_timestamp: 1,
+        trace_id: '0123456789abcdef0123456789abcdef',
+      }),
+    );
+
+    for (const sanitized of [payload, spanPayload]) {
+      expect(sanitized).not.toContain('signup-cookie-secret');
+      expect(sanitized).not.toContain('set-cookie-secret');
+      expect(sanitized).not.toContain('"dark"');
+      expect(sanitized).toContain(
+        '"http.request.header.user_agent":"Mozilla/5.0"',
+      );
+    }
   });
 
   it('순환 객체와 배열을 안전하게 끊고 비밀값 정제를 유지해야 한다', () => {
