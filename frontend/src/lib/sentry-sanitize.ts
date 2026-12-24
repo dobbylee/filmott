@@ -39,8 +39,16 @@ function normalizeFieldName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+// SDK는 cookie header를 cookie별 key(http.request.header.cookie.<이름>)로 나눠 싣는다.
+const COOKIE_KEY_SEGMENTS = new Set(['cookie', 'setcookie']);
+
 function isSensitiveFieldName(value: string): boolean {
   if (SENSITIVE_FIELD_NAMES.has(normalizeFieldName(value))) {
+    return true;
+  }
+
+  // cookie 이름이 마지막 조각이 되므로 중간 조각까지 본다.
+  if (value.split('.').some((segment) => COOKIE_KEY_SEGMENTS.has(normalizeFieldName(segment)))) {
     return true;
   }
 

@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
-import { filterSentryEvent } from './src/lib/sentry-filter';
+import { beforeSendServerEvent, beforeSendServerTransaction } from './src/lib/sentry-server';
 import { sampleSentryTrace } from './src/lib/sentry-sampling';
 
 Sentry.init({
@@ -7,5 +7,6 @@ Sentry.init({
   tracesSampler: sampleSentryTrace,
   environment: process.env.NODE_ENV,
   release: process.env.SENTRY_RELEASE,
-  beforeSend: filterSentryEvent,
+  beforeSend: beforeSendServerEvent,
+  beforeSendTransaction: beforeSendServerTransaction,
 });
