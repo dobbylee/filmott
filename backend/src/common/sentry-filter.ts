@@ -12,6 +12,8 @@ const REDACTED_VALUE = '[REDACTED]';
 const CIRCULAR_VALUE = '[Circular]';
 const SENSITIVE_QUERY_PARAMETER =
   /\b(api_key|apikey|key|token|access_token|auth|authorization)=([^&#\s]+)/gi;
+// 소셜 로그인 callback의 일회용 값. 오류 메시지의 code=...와 구분하려고 query 위치만 본다.
+const OAUTH_QUERY_PARAMETER = /(^|[?&])(code|state)=([^&#\s]+)/gi;
 const BEARER_TOKEN = /\b(Bearer)\s+[^,;\s]+/gi;
 const SENSITIVE_FIELD_NAMES = new Set([
   'authorization',
@@ -26,7 +28,9 @@ const SENSITIVE_PARAMETER_NAMES = new Set([
   'apikey',
   'auth',
   'authorization',
+  'code',
   'key',
+  'state',
   'token',
 ]);
 const PARAMETER_CONTAINER_NAMES = new Set([
@@ -71,6 +75,7 @@ function isSensitiveValueContainer(value: string): boolean {
 function redactSensitiveString(value: string): string {
   return value
     .replace(SENSITIVE_QUERY_PARAMETER, '$1=[REDACTED]')
+    .replace(OAUTH_QUERY_PARAMETER, '$1$2=[REDACTED]')
     .replace(BEARER_TOKEN, '$1 [REDACTED]');
 }
 

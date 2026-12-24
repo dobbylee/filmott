@@ -218,6 +218,28 @@ describe('filterSentryEvent', () => {
     });
   });
 
+  it('소셜 로그인 code와 state만 가리고 오류 메시지의 code는 유지해야 한다', () => {
+    const event = filterSentryEvent(
+      {
+        message: 'connect failed code=ETIMEDOUT',
+        request: {
+          url: 'https://filmott.kr/api/auth/kakao/callback?code=oauth-secret&state=state-secret',
+          query_string: 'code=oauth-secret&state=state-secret',
+        },
+        breadcrumbs: [
+          { data: { 'http.query': '?state=state-secret&code=oauth-secret' } },
+        ],
+      } as Event,
+      {},
+    );
+    const payload = JSON.stringify(event);
+
+    expect(payload).not.toContain('oauth-secret');
+    expect(payload).not.toContain('state-secret');
+    expect(payload).toContain('code=ETIMEDOUT');
+    expect(payload).toContain('/api/auth/kakao/callback');
+  });
+
   it('지원하는 민감 query parameter 이름을 모두 정제해야 한다', () => {
     const breadcrumb: Breadcrumb = {
       category: 'http',
