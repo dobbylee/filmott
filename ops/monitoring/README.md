@@ -15,7 +15,7 @@
 - 지표 추가 규칙: 이름이 `filmott_`로 시작하고 위 label 이름·값 규칙을 지키면 서버 작업 없이 다음 배포부터 수집된다. 이 규칙이나 상한을 바꿀 때만 collector 재생성이 필요하다. label이 있는 series는 프로세스 시작 때 0으로 만들어 둔다. 처음 나타난 series의 첫 값은 `increase`가 세지 않아 재시작·slot 전환 직후 건수가 빠지기 때문이다. 이 전제에서 series 수는 요청 수와 무관하게 시작부터 고정된다.
 - 허용하지 않은 label이 붙은 경우: label은 지워지고 값은 남는다. 그 label만 다른 series가 여럿이면 지운 뒤 같은 series가 되어 **같은 시각의 첫 값만 남고 나머지는 오류·로그 없이 사라진다**(실제 Alloy v1.20 + Prometheus 3 integration 검사에서 확인, `prometheus_remote_storage_samples_failed_total` 0). 개인정보는 새지 않지만 합계·rate가 틀리고, 첫 series가 사라지면 counter가 다른 series 값으로 바뀌어 증감이 튄다. Grafana Cloud(Mimir)에 같은 시각의 다른 값이 둘 다 도달하면 duplicate timestamp로 거부되어 실패 counter가 오를 수 있으나 Cloud에서는 확인하지 않았다. 새 지표의 label은 backend 테스트에서 고정한다.
 - `filmott-process` scrape 상한: `sample_limit = 1000`, `body_size_limit = "256KiB"`. release는 4 sample/4KiB 그대로다.
-  - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 240(메모리 3 + 시작 시각 1 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54)에 `up`·scrape 사용량 2를 더해 `filmott-process` 243 series다. 정확한 수는 여기에만 적는다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
+  - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 245(메모리 3 + 시작 시각 1 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54 + HTTP 응답 결과 5)에 `up`·scrape 사용량 2를 더해 `filmott-process` 248 series다. 정확한 수는 여기에만 적는다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
   - 상한을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패한다(`up=0`이 되고 메모리 지표도 끊겨 기존 scrape 실패·데이터 누락 경고가 울린다). 그래서 현재 규모의 4배 이상을 둔다. `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}`(대시보드 "앱 지표 sample 수 / scrape 한도")가 60%를 넘기 시작하면 상한을 올리기 전에 label 값을 줄인다.
   - Grafana Cloud Free는 active series 10k다. Pro 문서 기준 과금 사용량은 `max(active series, 총 DPM / 1)`이고 30초 scrape는 series당 2 DPM이므로, 상한까지 차도 1000 series × 2 = 2000(Free의 20%)이다. Free에 같은 DPM 규칙이 적용되는지는 공개 문서에 없어 보수적으로 같다고 본다. 나머지는 synthetic probe와 여유분이다.
   - 응답 크기: HELP/TYPE를 포함해 sample당 200B로 잡아도 1000 sample은 약 200KB라 256KiB 안이다. body 한도보다 sample 한도가 먼저 걸린다(integration 검사가 `body_size_limit ≥ 200B × sample_limit`을 확인한다).
@@ -131,6 +131,33 @@ time() - filmott_process_start_time_seconds{job="filmott-process"}
 - 중단이 5분 가까이 또는 그 이상 이어지면 이전 값이 구간에서 빠져 `changes`가 0이다. 긴 중단 뒤에는 떠 있는 시간을 본다. 그래프의 step이 5분보다 크면 그 사이 변화도 빠진다.
 - release scrape가 전환 전후로 실패해 한쪽 slot·sha만 남으면 전환을 재시작으로 잘못 읽는다.
 - 전환 직후 배포 검증이 실패해 30초 안에 원래 slot으로 rollback하면, release scrape는 새 slot을 한 번도 보지 못하고 process scrape만 새 slot의 시작 시각을 볼 수 있다. 이때는 실패한 배포가 재시작으로 보이므로 배포 기록을 함께 확인한다.
+
+## 응답 실패 계층
+
+`filmott_http_responses_total{outcome="2xx|3xx|4xx|5xx|aborted"}`는 backend가 처리한 HTTP 응답 수다. 응답이 끝날 때 한 번 세며, 채팅 SSE처럼 오래 열린 응답도 닫힐 때 센다. 수집 전제는 위 "수집과 예산"과 같다: `filmott_` 접두사와 `outcome` label을 허용하고 상한이 1000인 collector 설정이 적용돼 있어야 한다.
+
+- `2xx`~`5xx`: 끝까지 보낸 응답의 상태 class. CORS preflight, body parser 오류(400/413), prefix 밖 404도 들어간다. 채팅은 시작할 때 200이 정해지므로 stream 도중의 실패도 `2xx`다. 채팅 실패는 채팅 지표의 `outcome`으로 본다.
+- `aborted`: 응답을 끝내기 전에 연결이 닫힘. 요청한 쪽의 취소(브라우저 이동, 채팅 중단 등)와 Nginx `proxy_read_timeout`(일반 `/api/` 30초, `/api/chat/` 300초) 초과가 섞이며 둘을 구분하지 못한다. 외부 요청의 취소는 Cloudflare가 origin 연결까지 전달할 때만 여기에 잡히며, 전달하는지는 확인하지 않았다.
+- 함께 세는 요청: Nginx를 지난 요청, frontend SSR의 직접 호출, 컨테이너 healthcheck(30초마다)와 외부 probe(60초마다)의 `GET /api/`. 방문자가 없어도 `2xx`가 분당 3건쯤 늘므로, 요청이 적은 시간대의 오류 비율은 실제보다 낮게 보인다. 내부 metrics scrape는 세지 않는다.
+- 세지 못하는 응답: Nginx가 만든 응답(502/504, 403 등)과 Cloudflare 52x, Node가 앱에 넘기기 전에 거절한 응답(요청 줄·header 파싱 오류 400, header 크기 초과 431, header 수신 시간 초과 408), 처리 중이거나 프로세스가 죽으며 끊긴 요청.
+- 증감은 `increase(filmott_http_responses_total{job="filmott-process",outcome="5xx"}[10m])`처럼 본다. 전환 뒤 이전 slot으로 rollback하면 counter가 그 slot의 누적값으로 돌아가 `increase`가 실제보다 크게 튈 수 있다. 시작 시각이 바뀐 구간의 급증은 전환부터 의심한다.
+
+외부 probe가 실패할 때 어느 계층부터 볼지 정하는 표다. 추정 규칙이며 원인을 확정하지 않는다. `up`은 job별 값이고, 지표는 30초마다 오므로 1~2분을 함께 본다.
+
+| `up` process | `up` release | backend 응답 | 먼저 볼 곳 |
+| --- | --- | --- | --- |
+| 1 | 1 | `5xx` 증가 | backend(앱·DB·외부 API) |
+| 1 | 1 | `5xx` 없이 `aborted` 증가 | backend 지연 가능. 요청한 쪽의 취소이거나 Nginx timeout이다 |
+| 1 | 1 | 둘 다 그대로 | backend 앞단: Nginx 443 경로·인증서·Cloudflare·인터넷 구간, 또는 probe 자체. backend 지연도 이렇게 보일 수 있다(아래) |
+| 0 | 1 | 표본 없음 | backend 중단·재시작이나 Nginx→backend 연결. 재시작은 위 시작 시각으로 확인한다. 연결은 되지만 계측이 실패(503)하거나 5초 안에 답하지 못하거나 sample 상한을 넘어도 0이다 |
+| 0 | 0 | 표본 없음 | Nginx 중단 또는 collector→Nginx 내부 network |
+| 표본 없음 | 표본 없음 | 표본 없음 | host 전체, collector, Cloud 전송. 이때 `up`은 0이 되지 않고 표본이 끊긴다 |
+
+backend 지연은 표만으로 가르지 못할 수 있다. probe는 10초에 실패하지만, 그 취소가 origin까지 전달되지 않으면 10~30초 걸려 끝난 응답은 `2xx`로 세고 30초 넘게 멈춘 응답은 Nginx가 504를 내며 `aborted`가 된다. 컨테이너 healthcheck는 5초 제한으로 backend를 직접 부르므로, `GET /api/`까지 5초 넘게 느려지면 30초마다 `aborted`가 먼저 늘 수 있다. 이 문단은 설정을 읽고 추정한 것이며 실행으로 확인하지 않았다.
+
+probe는 성공하는데 `up` process만 0이면 서비스는 응답하고 계측만 실패한 것이다. 마지막 행에서 probe가 성공하면 host는 살아 있으므로 collector나 전송 문제다.
+
+`https://filmott.kr/api/` 응답에 `X-Filmott-Slot` header가 있으면 origin Nginx를 지난 응답이다. header가 없다는 것만으로 Cloudflare가 원인이라고 판단하지 않는다. 연결 실패·timeout이면 header 자체를 받지 못하고, 정적 파일과 redirect처럼 origin Nginx가 이 header를 붙이지 않는 응답도 있다.
 
 ## 공개 API probe
 

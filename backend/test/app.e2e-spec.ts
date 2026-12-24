@@ -111,6 +111,7 @@ describe('실제 AppModule HTTP e2e', () => {
       'filmott_chat_stage_duration_seconds_bucket',
       'filmott_chat_stage_duration_seconds_count',
       'filmott_chat_stage_duration_seconds_sum',
+      'filmott_http_responses_total',
       'filmott_node_heap_limit_bytes',
       'filmott_node_heap_used_bytes',
       'filmott_process_resident_memory_bytes',
@@ -154,6 +155,7 @@ describe('실제 AppModule HTTP e2e', () => {
       '# TYPE filmott_chat_request_duration_seconds histogram',
       '# TYPE filmott_chat_requests_in_flight gauge',
       '# TYPE filmott_chat_stage_duration_seconds histogram',
+      '# TYPE filmott_http_responses_total counter',
       '# TYPE filmott_node_heap_limit_bytes gauge',
       '# TYPE filmott_node_heap_used_bytes gauge',
       '# TYPE filmott_process_resident_memory_bytes gauge',
@@ -172,6 +174,16 @@ describe('실제 AppModule HTTP e2e', () => {
             `filmott_background_task_runs_total{task="${task}",outcome="${outcome}"}`,
         ),
       ]).sort(),
+    );
+    // HTTP 응답 수는 고정된 결과 class만 낸다. 앞선 테스트의 요청이 쌓이므로 값은 0 이상이다.
+    expect(
+      Object.keys(values)
+        .filter((key) => key.startsWith('filmott_http_responses_total'))
+        .sort(),
+    ).toEqual(
+      ['2xx', '3xx', '4xx', '5xx', 'aborted'].map(
+        (outcome) => `filmott_http_responses_total{outcome="${outcome}"}`,
+      ),
     );
     // cache gauge는 소유 모듈이 등록한 고정 이름만, 읽기에 성공한 값만 낸다.
     const cacheSeries = (name: string) =>
@@ -244,6 +256,9 @@ describe('실제 AppModule HTTP e2e', () => {
   });
 
   it('계측 실패는 503으로 구분하고 일반 API는 계속 응답해야 한다', async () => {
+    const before = await request(app.getHttpServer())
+      .get('/api/internal/metrics')
+      .expect(200);
     const spy = jest
       .spyOn(app.get(ProcessMetricsService), 'metrics')
       .mockRejectedValueOnce(new Error('private-provider-error'));
@@ -255,9 +270,19 @@ describe('실제 AppModule HTTP e2e', () => {
       await request(app.getHttpServer())
         .get('/api/')
         .expect(200, 'Hello World!');
-      await request(app.getHttpServer())
+      const after = await request(app.getHttpServer())
         .get('/api/internal/metrics')
         .expect(200);
+      // 실제 AppModule에서도 일반 응답은 세고 내부 metrics 응답(503 포함)은 세지 않는다.
+      const count = (text: string, outcome: string) =>
+        Number(
+          new RegExp(
+            `^filmott_http_responses_total\\{outcome="${outcome}"\\} (\\S+)$`,
+            'm',
+          ).exec(text)?.[1],
+        );
+      expect(count(after.text, '5xx')).toBe(count(before.text, '5xx'));
+      expect(count(after.text, '2xx')).toBe(count(before.text, '2xx') + 1);
     } finally {
       spy.mockRestore();
     }

@@ -14,6 +14,7 @@ import { ChatMetrics } from '../src/chat/chat-metrics';
 import { MetricsRegistry } from '../src/monitoring/metrics-registry';
 import { CacheMetrics } from '../src/monitoring/cache-metrics';
 import { BackgroundTaskMetrics } from '../src/monitoring/background-task-metrics';
+import { HttpResponseMetrics } from '../src/monitoring/http-response-metrics';
 import { ContentsCacheMetrics } from '../src/contents/contents-cache-metrics';
 import { RecommendationCacheMetrics } from '../src/recommendation/recommendation-cache-metrics';
 import { ChatCacheMetrics } from '../src/chat/chat-cache-metrics';
@@ -58,6 +59,8 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
       RecommendationCacheMetrics,
       ChatCacheMetrics,
       BackgroundTaskMetrics,
+      // 둘이면 HTTP server에 listener가 두 번 걸려 응답을 두 번 센다.
+      HttpResponseMetrics,
     ];
     const registrations = [
       ...harness.app.get(ModulesContainer).values(),
