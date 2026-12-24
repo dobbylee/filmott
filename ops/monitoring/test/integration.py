@@ -140,6 +140,10 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
              '-e','GRAFANA_METRICS_URL=http://gateway:8080/api/v1/write','-e','GRAFANA_METRICS_USERNAME=fixture'],
             collector['command'])
         wait_for('실제Alloy→Nginx→remote-write→Prometheus',lambda: query('filmott_node_heap_used_bytes{job="filmott-process"}')[0]['value'][1]=='40')
+        # 같은 slot에서 재시작한 상황. 재시작 query는 1분 늦게 보이므로 먼저 만들어 두고 뒤에서 확인한다.
+        first_start=query('filmott_process_start_time_seconds')[0]['value'][1]
+        write_state(restart=True)
+        wait_for('재시작 뒤 새 시작 시각',lambda: query('filmott_process_start_time_seconds')[0]['value'][1]!=first_start)
         # histogram과 허용 label은 통과하고, 접두사 밖·허용하지 않은 label 값·release 위조는 걸러진다.
         wait_for('histogram le/stage 통과',lambda: len(query('filmott_chat_stage_duration_seconds_bucket{job="filmott-process"}'))==80)
         stage=query('filmott_chat_stage_duration_seconds_bucket{job="filmott-process"}')
@@ -152,10 +156,12 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         assert {s['metric']['outcome'] for s in query('filmott_chat_request_duration_seconds_count')}=={'completed','failed','aborted'}
         assert query('filmott_chat_requests_in_flight')[0]['value'][1]=='1' and query('filmott_chat_answer_retries_total')[0]['value'][1]=='2'
         # dashboard의 채팅 panel query가 실제 Prometheus에서 해석되고, 요청이 쌓이면 값을 낸다.
-        chat_exprs=[(p['title'],t['expr'].replace('$__range','5m')) for p in json.loads((root/'generated/dashboard.json').read_text())['panels']
+        panels=json.loads((root/'generated/dashboard.json').read_text())['panels']
+        workload_row=next(i for i,p in enumerate(panels) if p['title']=='cache·background·응답 결과·재시작')
+        chat_exprs=[(p['title'],t['expr'].replace('$__range','5m')) for p in panels[:workload_row]
                     for t in p.get('targets',[]) if 'filmott_chat_' in t['expr']]
         assert len(chat_exprs)==17
-        usage=[t['expr'] for p in json.loads((root/'generated/dashboard.json').read_text())['panels'] for t in p.get('targets',[]) if 'scrape_sample_limit' in t['expr']]
+        usage=[t['expr'] for p in panels for t in p.get('targets',[]) if 'scrape_sample_limit' in t['expr']]
         assert len(usage)==1
         wait_for('dashboard 한도 대비 사용량',lambda: 0<float(query(usage[0])[0]['value'][1])<0.5)
         for title,expr in chat_exprs:
@@ -164,6 +170,61 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         assert {s['metric']['stage'] for s in stage_p90}=={'context','intent','reference','search','answer'} and all(0<float(s['value'][1])<=60 for s in stage_p90)
         # fixture는 backend 계약처럼 label series를 첫 scrape부터 0으로 낸다(처음 값이 0이 아니면 increase가 그만큼 빠뜨린다).
         assert all(s['value'][1]=='0' for s in query('min_over_time(filmott_chat_request_duration_seconds_count[10m])')), '채팅 count가 0에서 시작하지 않음'
+        # fixture의 label series가 backend 소스의 고정 목록과 같아야 아래 panel 검사가 실제 지표에 대한 검사가 된다.
+        cache_source=(ROOT/'backend/src/monitoring/cache-metrics.ts').read_text()
+        caches=set(re.findall(r"'(\w+)'",re.search(r'CACHE_NAMES = \[(.*?)\]',cache_source,re.S).group(1)))
+        task_source=(ROOT/'backend/src/monitoring/background-task-metrics.ts').read_text()
+        runs={(task,outcome) for task,outcomes in re.findall(r'(\w+): \[(.*?)\]',re.search(r'BACKGROUND_TASK_OUTCOMES = \{(.*?)\} as const',task_source,re.S).group(1),re.S)
+              for outcome in re.findall(r"'(\w+)'",outcomes)}
+        http_source=(ROOT/'backend/src/monitoring/http-response-metrics.ts').read_text()
+        responses=set(re.findall(r"'(\w+)'",re.search(r'HTTP_RESPONSE_OUTCOMES = \[(.*?)\]',http_source,re.S).group(1)))
+        chat_source=(ROOT/'backend/src/chat/chat-metrics.ts').read_text()
+        drain_bounds={float(v) for v in re.search(r'DISCONNECT_DRAIN_BUCKETS = \[(.*?)\]',chat_source,re.S).group(1).split(',') if v.strip()}|{float('inf')}
+        def labels(expr,*names):
+            found=[tuple(s['metric'].get(n) for n in names) for s in query(expr)]
+            assert len(found)==len(set(found)), found
+            return {f[0] for f in found} if len(names)==1 else set(found)
+        tasks={task for task,_ in runs}
+        assert caches and tasks and responses and labels('filmott_cache_entries','cache')==caches
+        assert labels('filmott_background_tasks_running','task')==tasks and labels('filmott_background_task_runs_total','task','outcome')==runs
+        assert labels('filmott_http_responses_total','outcome')==responses
+        assert {float(le) for le in labels('filmott_chat_disconnect_drain_seconds_bucket','le')}==drain_bounds
+        # README "예상 규모"의 요청 전 sample 수가 fixture가 흉내 내는 backend series 수와 같다.
+        readme=(ROOT/'ops/monitoring/README.md').read_text()
+        expected_samples=int(re.search(r'작성 시점 backend 기준 (\d+)\(',readme).group(1))
+        assert len(query('{__name__=~"filmott_.+",__name__!~"filmott_fixture_.+",job="filmott-process"}'))==expected_samples
+        for counter in ['filmott_background_task_runs_total','filmott_http_responses_total','filmott_chat_disconnect_drain_seconds_count']:
+            assert all(s['value'][1]=='0' for s in query(f'min_over_time({counter}[10m])')), counter+'가 0에서 시작하지 않음'
+        # 새 행의 모든 panel query가 고정 목록의 series를 빠짐없이, 겹치지 않게 낸다.
+        workload={(p['title'],t['refId']):t['expr'].replace('$__range','5m') for p in panels[workload_row+1:] for t in p['targets']}
+        unbounded={'throttler','content_missing_detail'}
+        abnormal={(task,outcome) for task,outcome in runs if outcome in {'failed','empty'}}
+        outcomes={outcome for _,outcome in runs}
+        expected_labels={
+            ('크기 상한이 없는 cache 엔트리 수','A'):(('cache',),unbounded),
+            ('그 밖의 cache 엔트리 수와 person cache byte','A'):(('cache',),caches-unbounded),
+            ('그 밖의 cache 엔트리 수와 person cache byte','B'):(('cache',),{'person_detail','person_credits'}),
+            ('background 실행 중인 작업','A'):(('task',),tasks),
+            ('background 실패·empty와 정상 실행 수 (1시간 창)','A'):(('task','outcome'),abnormal),
+            ('background 실패·empty와 정상 실행 수 (1시간 창)','B'):(('outcome',),outcomes-{'failed','empty'}),
+            ('background 종료 상태별 실행 수 (선택 기간)','A'):(('outcome',),outcomes),
+            **{('연결이 끊긴 채팅 요청',ref):(('job',),{None}) for ref in 'ABD'},
+            ('연결이 끊긴 채팅 요청','C'):(('job',),{'filmott-process'}),
+            ('backend 응답 결과 건수 (10분 창)','A'):(('outcome',),responses),
+            ('backend 5xx·aborted 비율 (10분 창)','A'):(('outcome',),{'5xx','aborted'}),
+            ('backend 재시작과 떠 있는 시간','A'):(('job',),{'filmott-process'}),
+            ('backend 재시작과 떠 있는 시간','B'):(('job',),{'filmott-process'}),
+        }
+        assert workload.keys()==expected_labels.keys(), workload.keys()^expected_labels.keys()
+        restart_expr=workload[('backend 재시작과 떠 있는 시간','B')]
+        assert restart_expr in re.sub(r'\s+',' ',readme), '재시작 query가 README와 다름'
+        for (title,ref),(names,expected) in expected_labels.items():
+            wait_for(f'dashboard query {title} {ref}',lambda: labels(workload[(title,ref)],*names)==expected,90)
+        ratio={s['metric']['outcome']:float(s['value'][1]) for s in query(workload[('backend 5xx·aborted 비율 (10분 창)','A')])}
+        assert abs(ratio['5xx']-0.08)<1e-6 and abs(ratio['aborted']-0.04)<1e-6, ratio
+        assert all(0<float(query(workload[('연결이 끊긴 채팅 요청',ref)])[0]['value'][1])<=60 for ref in 'AB')
+        uptime=float(query(workload[('backend 재시작과 떠 있는 시간','A')])[0]['value'][1])
+        assert 2900<uptime<3600, uptime
         status=query('filmott_fixture_status_total')
         assert len(status)==1 and status[0]['metric']['cache']=='tmdb' and status[0]['metric']['outcome']=='completed'
         wait_for('task label 여유분 수집',lambda: len(query('filmott_fixture_load{task=~"task_[0-9]{4}"}'))==200)
@@ -189,19 +250,27 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         assert all(s['metric']['__name__'] in {'up','prometheus_remote_storage_samples_pending','prometheus_remote_storage_samples_failed_total','prometheus_remote_storage_queue_highest_sent_timestamp_seconds'}
                    for s in data if s['metric']['job']=='filmott-collector')
         # 허용하지 않은 label(user_id)만 다른 두 series는 label이 지워진 뒤 같은 series가 되고,
-        # 같은 시각의 첫 값(1)만 남는다. 둘째 값(2)은 오류 없이 사라지므로 값이 틀린다는 점을 README에 적는다.
-        collision=query('filmott_fixture_collision_total')
+        # 같은 시각의 첫 값(1)만 남는다. 둘째 값(2)은 대개 오류 없이 사라지지만, 두 값이 다른 remote-write 묶음(200개)으로
+        # 갈리면 수신 쪽이 400으로 거부해 실패 counter가 오른다. 그래서 충돌이 없는 동안 실패 0을 먼저 확인하고 잠깐만 켠다.
+        wait_for('label 충돌 전 remote-write 실패 없음',lambda: query('prometheus_remote_storage_samples_failed_total')[0]['value'][1]=='0')
+        write_state(collision=True)
+        collision=wait_for('label 충돌 수집',lambda: query('filmott_fixture_collision_total'))
+        write_state(collision=False)
         assert len(collision)==1 and 'user_id' not in collision[0]['metric'] and collision[0]['value'][1]=='1', collision
-        wait_for('label 충돌 뒤 remote-write 실패 없음',lambda: query('prometheus_remote_storage_samples_failed_total')[0]['value'][1]=='0')
+        assert 'fixture-private' not in json.dumps(collision)
         wait_for('collector상태수집',lambda: query('up{job="filmott-collector"}')[0]['value'][1]=='1')
         settings = json.loads(command('docker','inspect',alloy))[0]['HostConfig']
         assert settings['Memory']==768*1024*1024 and settings['NanoCpus']==500000000
         assert 'size=256m' in settings['Tmpfs']['/var/lib/alloy']
         print('metric/label허용목록·resource hard limits: passed',flush=True)
         release('green')
+        # macOS의 Docker 파일 공유는 바뀐 파일을 잠시 이전 크기로 잘라 보여 줄 수 있다. 온전히 보인 뒤 reload한다.
+        wait_for('전환 파일 전달',lambda: command('docker','exec',nginx,'cat','/etc/nginx/runtime/upstreams.conf')==(root/'runtime'/'upstreams.conf').read_text().strip())
         command('docker','exec',nginx,'nginx','-s','reload')
         wait_for('green전환데이터',lambda: query('filmott_node_heap_used_bytes{job="filmott-process"}')[0]['value'][1]=='60')
         wait_for('현재release만표시',lambda: len(query('filmott_active_release_info'))==1 and query('filmott_active_release_info')[0]['metric']['slot']=='green')
+        # 왼쪽 항은 앞에서 만든 재시작 때문에 아직 값을 내고, 구간 안에 release가 둘이면 unless가 그 표시를 지운다.
+        assert query(restart_expr.split(' unless ')[0]) and not query(restart_expr)
         command('docker','stop',blue)
         time.sleep(5)
         wait_for('inactive종료오탐없음',lambda: len(query('up{job=~"filmott-process|filmott-release"}'))==2 and all(x['value'][1]=='1' for x in query('up{job=~"filmott-process|filmott-release"}')))

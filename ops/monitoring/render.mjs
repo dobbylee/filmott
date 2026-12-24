@@ -75,29 +75,106 @@ const chatPanels = [
     description: '위 비율과 분위수의 표본 수. 수십 건 미만이면 p90은 참고만 한다.',
     targets: [{ expr: `sum by (outcome) (increase(${chat('filmott_chat_request_duration_seconds_count')}[$__range]))`, legend: '{{outcome}}' }] },
 ];
+// 메모리 증가를 cache·작업량·재시작·오류와 같은 시간축에서 비교하는 패널. backend가 label series를 시작 때 0으로 만들어 두는 전제는 채팅과 같다.
+const app = (name, filter = '') => `${name}{job="filmott-process"${filter ? ',' + filter : ''}}`;
+const unboundedCaches = 'throttler|content_missing_detail';
+const taskRuns = 'filmott_background_task_runs_total';
+const responses = 'filmott_http_responses_total';
+const color = (fixedColor) => ({ id: 'color', value: { mode: 'fixed', fixedColor } });
+const line = (width) => ({ id: 'custom.lineWidth', value: width });
+const rightAxis = (unit, label) => [
+  { id: 'unit', value: unit }, { id: 'custom.axisPlacement', value: 'right' }, { id: 'custom.axisLabel', value: label },
+];
+const byName = (name, ...properties) => ({ matcher: { id: 'byName', options: name }, properties });
+const byRegexp = (pattern, ...properties) => ({ matcher: { id: 'byRegexp', options: pattern }, properties });
+const byQuery = (refId, ...properties) => ({ matcher: { id: 'byFrameRefID', options: refId }, properties });
+const colorWhenAny = (name, alertColor) => byName(name, { id: 'thresholds', value: { mode: 'absolute', steps: [{ color: 'text', value: null }, { color: alertColor, value: 0.001 }] } });
+const workloadPanels = [
+  { title: '크기 상한이 없는 cache 엔트리 수', type: 'timeseries', unit: 'short',
+    description: 'throttler(요청 제한 키)는 만료된 키도 지우지 않고, content_missing_detail(TMDB에 없는 작품)은 만료 뒤 같은 작품을 다시 조회할 때만 지운다. 둘 다 재시작·slot 전환 때 새 프로세스의 값으로 바뀐다. 엔트리 수이며 byte가 아니므로, 메모리와 함께 늘어도 원인으로 확정하지 않는다.',
+    overrides: [byName('throttler', color('red'), line(3)), byName('content_missing_detail', color('orange'), line(3))],
+    targets: [{ expr: app('filmott_cache_entries', `cache=~"${unboundedCaches}"`), legend: '{{cache}}' }] },
+  { title: '그 밖의 cache 엔트리 수와 person cache byte', type: 'timeseries', unit: 'short',
+    description: '왼쪽은 엔트리 수, 오른쪽(점선)은 person cache가 보관한 JSON의 직렬화 byte 합이다. 실제 V8 heap 점유량과는 다르다. 값을 읽지 못한 cache는 0이 아니라 빈 구간으로 남는다.',
+    overrides: [byQuery('B', ...rightAxis('bytes', 'JSON byte'), { id: 'custom.lineStyle', value: { fill: 'dash', dash: [8, 6] } })],
+    targets: [
+      { expr: app('filmott_cache_entries', `cache!~"${unboundedCaches}"`), legend: '{{cache}}' },
+      { expr: app('filmott_cache_bytes'), legend: '{{cache}} byte' },
+    ] },
+  { title: 'background 실행 중인 작업', type: 'timeseries', unit: 'short',
+    description: '작업별 실행 중 개수. 30초마다 읽은 순간값이라 그 사이에 시작해 끝난 작업은 보이지 않는다. 실행 여부는 종료 상태별 실행 수로 본다.',
+    targets: [{ expr: app('filmott_background_tasks_running'), legend: '{{task}}' }] },
+  { title: 'background 실패·empty와 정상 실행 수 (1시간 창)', type: 'timeseries', unit: 'short',
+    description: '왼쪽 굵은 선은 최근 1시간에 failed·empty가 있던 작업만 나타난다. 오른쪽은 전체 작업의 succeeded·skipped 합계다. failed는 작업 밖으로 던져진 예외와 작업이 failed로 분류한 실행만 센다. 안에서 잡아 로그·Sentry로만 남긴 오류와 일부 항목이 실패한 batch는 succeeded이므로, failed가 없어도 실패가 없었다는 뜻은 아니다. empty는 박스오피스가 저장한 랭킹이 없는 실행으로, KOBIS 미발표와 수집 실패를 구분하지 못한다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
+    overrides: [
+      byQuery('A', line(3), { id: 'min', value: 0 }), byRegexp('/ failed$/', color('red')), byRegexp('/ empty$/', color('orange')),
+      byQuery('B', ...rightAxis('short', 'succeeded·skipped'), line(1)),
+      byName('succeeded', color('green')), byName('skipped', color('blue')),
+    ],
+    targets: [
+      { expr: `sum by (task, outcome) (increase(${app(taskRuns, 'outcome=~"failed|empty"')}[1h])) > 0`, legend: '{{task}} {{outcome}}' },
+      { expr: `sum by (outcome) (increase(${app(taskRuns, 'outcome=~"succeeded|skipped"')}[1h]))`, legend: '{{outcome}}' },
+    ] },
+  { title: 'background 종료 상태별 실행 수 (선택 기간)', type: 'stat', unit: 'short', colorMode: 'value',
+    description: '선택한 기간 전체의 실행 수. failed는 빨간색, empty는 주황색으로 바뀐다. 두 상태의 뜻과 한계는 1시간 창 패널 설명과 같다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
+    // 임계값이 없는 stat은 Grafana 기본 임계값(80 이상 빨강)을 쓰므로 정상 상태는 색을 고정한다.
+    overrides: [colorWhenAny('failed', 'red'), colorWhenAny('empty', 'orange'), byName('succeeded', color('text')), byName('skipped', color('text'))],
+    targets: [{ expr: `sum by (outcome) (increase(${app(taskRuns)}[$__range]))`, legend: '{{outcome}}' }] },
+  { title: '연결이 끊긴 채팅 요청', type: 'timeseries', unit: 's',
+    description: '왼쪽은 연결이 끊긴 뒤 처리가 끝나기까지의 p50/p90(1시간 창), 오른쪽은 끊긴 뒤에도 처리 중인 개수(순간값)와 최근 1시간에 정리된 건수다. 건수가 적으면 p90은 참고만 한다. 분위수는 bucket 안을 보간한 값이고 60초를 넘으면 60초로 보인다. 끊긴 요청이 없던 시간은 비어 있다. 이전 slot으로 rollback하면 분위수와 건수에 그 slot의 누적값이 더해질 수 있다.',
+    overrides: [byRegexp('/^(처리 중|정리된 건수)/', ...rightAxis('short', '건수'))],
+    targets: [
+      { expr: quantile(0.5, 'filmott_chat_disconnect_drain_seconds'), legend: '정리 시간 p50' },
+      { expr: quantile(0.9, 'filmott_chat_disconnect_drain_seconds'), legend: '정리 시간 p90' },
+      { expr: app('filmott_chat_disconnected_requests_in_flight'), legend: '처리 중' },
+      { expr: `sum(increase(${app('filmott_chat_disconnect_drain_seconds_count')}[1h]))`, legend: '정리된 건수 (1시간)' },
+    ] },
+  { title: 'backend 응답 결과 건수 (10분 창)', type: 'timeseries', unit: 'short',
+    description: 'backend가 처리한 응답 수. healthcheck와 외부 probe도 세므로 방문자가 없어도 2xx가 늘고, Nginx·Cloudflare가 만든 502/504·52x는 없다. 채팅 stream 도중의 실패는 2xx다. aborted는 요청한 쪽의 취소와 Nginx timeout을 구분하지 못한다. slot이 바뀌면 그 slot의 누적값이 더해져 잠시 급증해 보일 수 있고, 이전 slot으로 rollback할 때 특히 크다.',
+    overrides: [byName('5xx', color('red'), line(3)), byName('aborted', color('orange'), line(3))],
+    targets: [{ expr: `sum by (outcome) (increase(${app(responses)}[10m]))`, legend: '{{outcome}}' }] },
+  { title: 'backend 5xx·aborted 비율 (10분 창)', type: 'timeseries', unit: 'percentunit',
+    description: '전체 응답 중 비율. 분모에 healthcheck와 외부 probe가 들어가 요청이 적은 시간대에는 실제보다 낮게 보인다. 먼저 볼 계층은 README "응답 실패 계층" 표로 정하며, 이 값만으로 원인을 확정하지 않는다. 그래프의 step이 10분보다 크면 그 사이의 증가가 빠질 수 있다.',
+    overrides: [byName('5xx', color('red'), line(3)), byName('aborted', color('orange'), line(3))],
+    targets: [{ expr: `sum by (outcome) (increase(${app(responses, 'outcome=~"5xx|aborted"')}[10m])) / ignoring(outcome) group_left sum(increase(${app(responses)}[10m])) >= 0`, legend: '{{outcome}}' }] },
+  { title: 'backend 재시작과 떠 있는 시간', type: 'timeseries', unit: 's',
+    description: '선은 active slot 프로세스가 떠 있는 시간, 빨간 점(오른쪽)은 같은 release 안에서 시작 시각이 바뀐 재시작이다. 점은 1분 늦게 나타나 약 5분 이어진다. 선만 꺾이고 점이 없으면 보통 slot 전환이지만, 전환 전후 몇 분의 재시작이나 5분 가까운 중단 뒤의 재시작도 점이 없다. inactive slot의 재시작은 보이지 않고, 그래프의 step이 5분보다 크면 점이 빠질 수 있다. 재시작 원인은 알려 주지 않는다.',
+    overrides: [byName('재시작', ...rightAxis('short', '재시작'), color('red'), { id: 'custom.drawStyle', value: 'points' }, { id: 'custom.pointSize', value: 10 }, { id: 'min', value: 0 }, { id: 'decimals', value: 0 })],
+    targets: [
+      { expr: `time() - ${app('filmott_process_start_time_seconds')}`, legend: '떠 있는 시간' },
+      // README "재시작 관측"의 query와 같아야 한다. integration 검사가 비교한다.
+      { expr: `changes(${app('filmott_process_start_time_seconds')}[5m] offset 1m) > 0 unless on() (count(count_over_time(filmott_active_release_info{job="filmott-release"}[7m])) > 1)`, legend: '재시작' },
+    ] },
+];
 const instantTypes = new Set(['table', 'stat', 'bargauge']);
-const panel = ({ title, type, unit, targets, description }, id, gridPos) => ({
+const panel = ({ title, type, unit, targets, description, overrides = [], colorMode = 'none' }, id, gridPos) => ({
   id, title, type, datasource, gridPos, ...(description ? { description } : {}),
-  fieldConfig: { defaults: { unit, custom: { spanNulls: false } }, overrides: [] },
+  fieldConfig: { defaults: { unit, custom: { spanNulls: false } }, overrides },
   targets: targets.map(({ expr, legend }, t) => ({
     refId: String.fromCharCode(65 + t), expr, datasource, instant: instantTypes.has(type), range: !instantTypes.has(type),
     format: type === 'table' ? 'table' : 'time_series', legendFormat: legend,
   })),
   options: type === 'table' ? { showHeader: true }
-    : type === 'stat' ? { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false }, textMode: 'value_and_name', colorMode: 'none', graphMode: 'none' }
+    : type === 'stat' ? { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false }, textMode: 'value_and_name', colorMode, graphMode: 'none' }
       : type === 'bargauge' ? { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false }, orientation: 'horizontal', displayMode: 'basic' }
         : { legend: { displayMode: 'list', placement: 'bottom' } },
 });
 const grid = (i, top) => ({ x: (i % 2) * 12, y: top + Math.floor(i / 2) * 8, w: 12, h: 8 });
 const chatTop = Math.ceil(basePanels.length / 2) * 8;
+// 기존 패널의 id와 위치가 바뀌지 않도록 새 행은 항상 맨 아래에 붙인다.
+const workloadTop = chatTop + 1 + Math.ceil(chatPanels.length / 2) * 8;
+const workloadRowId = basePanels.length + chatPanels.length + 2;
 const dashboard = {
   uid: 'filmott-minimal', title: 'Filmott 기본 운영 관측', tags: ['filmott'], schemaVersion: 41,
+  graphTooltip: 1, // 한 패널에서 가리킨 시각을 모든 패널에 함께 표시한다.
   timezone: 'Asia/Seoul', refresh: '30s', time: { from: 'now-6h', to: 'now' },
-  description: '메모리·내부 수집·현재 Nginx release·외부 API·채팅 응답 시간. 수집 누락을 0으로 채우지 않습니다. release와 process는 별도 scrape로 전환 순간 원자적 snapshot은 아닙니다.',
+  description: '메모리·내부 수집·현재 Nginx release·외부 API·채팅 응답 시간·cache·background 작업·응답 결과·재시작. 수집 누락을 0으로 채우지 않습니다. release와 process는 별도 scrape로 전환 순간 원자적 snapshot은 아닙니다.',
   panels: [
     ...basePanels.map((p, i) => panel(p, i + 1, grid(i, 0))),
     { id: basePanels.length + 1, type: 'row', title: '채팅 응답 시간', collapsed: false, gridPos: { x: 0, y: chatTop, w: 24, h: 1 }, panels: [] },
     ...chatPanels.map((p, i) => panel(p, basePanels.length + 2 + i, grid(i, chatTop + 1))),
+    { id: workloadRowId, type: 'row', title: 'cache·background·응답 결과·재시작', collapsed: false, gridPos: { x: 0, y: workloadTop, w: 24, h: 1 }, panels: [] },
+    ...workloadPanels.map((p, i) => panel(p, workloadRowId + 1 + i, grid(i, workloadTop + 1))),
   ],
 };
 const rules = specs.map((rule) => ({

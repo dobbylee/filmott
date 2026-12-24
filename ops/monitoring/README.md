@@ -13,7 +13,7 @@
   - 이 검사로 **막지 못하는 값**: 숫자만 있는 id, 소문자 영단어(닉네임, 한 단어 검색어), 32자 이하 소문자 hex(하이픈 없는 hash·token 일부), `le`에 넣은 숫자. 값의 의미는 검사할 수 없으므로 backend가 고정 목록(enum)으로만 값을 정하고 테스트로 고정한다.
   - Prometheus 3 parser는 classic histogram의 `le`를 float 표기로 바꾼다(`1` → `1.0`). query에서 `le`를 정확히 지정할 때 주의한다.
 - 지표 추가 규칙: 이름이 `filmott_`로 시작하고 위 label 이름·값 규칙을 지키면 서버 작업 없이 다음 배포부터 수집된다. 이 규칙이나 상한을 바꿀 때만 collector 재생성이 필요하다. label이 있는 series는 프로세스 시작 때 0으로 만들어 둔다. 처음 나타난 series의 첫 값은 `increase`가 세지 않아 재시작·slot 전환 직후 건수가 빠지기 때문이다. 이 전제에서 series 수는 요청 수와 무관하게 시작부터 고정된다.
-- 허용하지 않은 label이 붙은 경우: label은 지워지고 값은 남는다. 그 label만 다른 series가 여럿이면 지운 뒤 같은 series가 되어 **같은 시각의 첫 값만 남고 나머지는 오류·로그 없이 사라진다**(실제 Alloy v1.20 + Prometheus 3 integration 검사에서 확인, `prometheus_remote_storage_samples_failed_total` 0). 개인정보는 새지 않지만 합계·rate가 틀리고, 첫 series가 사라지면 counter가 다른 series 값으로 바뀌어 증감이 튄다. Grafana Cloud(Mimir)에 같은 시각의 다른 값이 둘 다 도달하면 duplicate timestamp로 거부되어 실패 counter가 오를 수 있으나 Cloud에서는 확인하지 않았다. 새 지표의 label은 backend 테스트에서 고정한다.
+- 허용하지 않은 label이 붙은 경우: label은 지워지고 값은 남는다. 그 label만 다른 series가 여럿이면 지운 뒤 같은 series가 되어 **같은 시각의 첫 값만 남는다**. 나머지는 대개 조용히 사라지지만, 두 값이 다른 remote-write 묶음(`max_samples_per_send`)으로 갈리면 수신 쪽이 400(duplicate sample)으로 거부해 `prometheus_remote_storage_samples_failed_total`이 오른다(로컬 Alloy v1.20 + Prometheus 3에서 확인). 개인정보는 새지 않지만 합계·rate가 틀리고, 첫 series가 사라지면 counter가 다른 series 값으로 바뀌어 증감이 튄다. Grafana Cloud(Mimir)의 동작은 확인하지 않았다. 새 지표의 label은 backend 테스트에서 고정한다.
 - `filmott-process` scrape 상한: `sample_limit = 1000`, `body_size_limit = "256KiB"`. release는 4 sample/4KiB 그대로다.
   - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 245(메모리 3 + 시작 시각 1 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54 + HTTP 응답 결과 5)에 `up`·scrape 사용량 2를 더해 `filmott-process` 248 series다. 정확한 수는 여기에만 적는다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
   - 상한을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패한다(`up=0`이 되고 메모리 지표도 끊겨 기존 scrape 실패·데이터 누락 경고가 울린다). 그래서 현재 규모의 4배 이상을 둔다. `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}`(대시보드 "앱 지표 sample 수 / scrape 한도")가 60%를 넘기 시작하면 상한을 올리기 전에 label 값을 줄인다.
@@ -98,7 +98,13 @@ backend 지표를 되돌리거나 label 값을 줄이고, 상한을 올릴 때�
 node ops/monitoring/render.mjs --datasource 실제_DATASOURCE_UID --out /private/tmp/filmott-monitoring-render
 ```
 
-- `dashboard.json`: Grafana Dashboards → New → Import에서JSON으로가져온다. 메모리,up,현재release,remote-write지연과공개API probe를표시한다. 공개probe미설정시해당panel은No data다. "앱 지표 sample 수 / scrape 한도"는 `filmott-process` 응답 sample 수를 `sample_limit` 대비 비율로 보여 준다. "채팅 응답 시간" 행은 단계별 p50/p90과 평균(어느 단계가 느린가), 요청→첫 글자·답변 호출→첫 글자·완료까지의 p50/p90, 결과별 건수와 failed·aborted 비율, 진행 중 요청과 답변 재시도를 보여 준다. 채팅은 하루 수십~수백 건이라 추이는 1시간 창 `increase`, 요약은 선택 기간 전체(`$__range`)로 계산하고, 요청이 없는 창의 분위수(NaN)는 비워 둔다. 표본이 수십 건 미만이면 p90은 참고만 한다. integration 검사는 이 query들이 실제 Prometheus에서 값을 내는지 확인한다.
+- `dashboard.json`: Grafana Dashboards → New → Import에서JSON으로가져온다. 메모리,up,현재release,remote-write지연과공개API probe,채팅·cache·background작업·응답결과·재시작을표시한다. 공개probe미설정시해당panel은No data다. "앱 지표 sample 수 / scrape 한도"는 `filmott-process` 응답 sample 수를 `sample_limit` 대비 비율로 보여 준다. "채팅 응답 시간" 행은 단계별 p50/p90과 평균(어느 단계가 느린가), 요청→첫 글자·답변 호출→첫 글자·완료까지의 p50/p90, 결과별 건수와 failed·aborted 비율, 진행 중 요청과 답변 재시도를 보여 준다. 채팅은 하루 수십~수백 건이라 추이는 1시간 창 `increase`, 요약은 선택 기간 전체(`$__range`)로 계산하고, 요청이 없는 창의 분위수(NaN)는 비워 둔다. 표본이 수십 건 미만이면 p90은 참고만 한다. integration 검사는 이 query들이 실제 Prometheus에서 값을 내는지 확인한다.
+- "cache·background·응답 결과·재시작" 행은 메모리 증가를 cache·작업량·오류·재시작과 같은 시간축에서 비교한다. 한 패널에서 가리킨 시각은 모든 패널에 함께 표시된다. 함께 늘었다는 것만으로 원인을 확정하지 않는다. `increase`를 쓰는 패널(background 실행 수, 끊긴 채팅의 분위수·건수, 응답 결과)의 공통 한계: 두 slot이 같은 series를 쓰므로 이전 slot으로 rollback하면 그 slot의 누적값 전체가 증가분으로 잡힐 수 있다.
+  - cache: 크기 상한이 없는 `throttler`·`content_missing_detail`을 따로 그리고, 나머지 엔트리 수와 person cache의 직렬화 JSON byte 합(실제 heap 점유량과 다르다)을 옆에 둔다. 새 cache는 나머지 패널에 자동으로 나타나므로 상한이 없으면 `render.mjs`의 `unboundedCaches`에 넣는다.
+  - background 작업: 실행 중 개수는 scrape 순간값이라 그 사이에 시작해 끝난 작업은 보이지 않는다. 1시간 창 패널에는 `failed`·`empty`가 있던 작업만 나타나고, 선택 기간 합계에서는 두 상태가 0보다 크면 색이 바뀐다. `failed`는 작업 밖으로 던져진 예외와 작업이 `failed`로 분류한 실행만 센다. 작업 안에서 잡아 로그·Sentry로만 남긴 오류와 일부 항목이 실패한 batch는 `succeeded`다. `empty`는 박스오피스가 저장한 랭킹이 없는 실행으로 KOBIS 미발표와 수집 실패를 구분하지 못한다. 작업별 뜻은 `backend/src/monitoring/background-task-metrics.ts`에 있다.
+  - 연결이 끊긴 채팅: 끊긴 뒤에도 처리 중인 요청 수, 처리가 끝나기까지의 p50/p90, 최근 1시간에 정리된 건수다. 정리된 건수가 적으면 p90은 참고만 한다.
+  - 응답 결과: 10분 창의 결과별 건수와 전체 대비 `5xx`·`aborted` 비율이다. 읽는 법과 한계는 아래 "응답 실패 계층"을 따른다.
+  - 재시작: active slot 프로세스가 떠 있는 시간과, 아래 "재시작 관측"의 재시작 query를 점으로 표시한다. 선만 꺾이고 점이 없으면 보통 slot 전환이다. 조회 기간이 길어 step이 창(재시작 5분, 응답 결과 10분)보다 커지면 그 사이의 변화가 빠질 수 있다.
 - `grafana-alerts.json`: Grafana file-provisioning형식이며**Cloud에파일을놓는방식으로적용할수없다**. Cloud UI에서동일query/threshold/for/NoData/Error/label을입력하거나현재지원되는alerting API로변환해적용한다. 로컬Grafana검사는이파일을실제provisioning해해석과평가를검증한다.
 - `prometheus-rules.json`: 동일정의에서만든PromQL검증용파일. Cloud alert설치를대신하지않는다.
 - 기본artifact는알림을paused로만든다. 실제수집·수신contact point를확인한뒤`--enable-alerts`로생성하거나UI에서명시적으로활성화한다. 공개probe가준비되면`--with-synthetic`으로공개API규칙을추가한다.
@@ -140,7 +146,7 @@ time() - filmott_process_start_time_seconds{job="filmott-process"}
 - `aborted`: 응답을 끝내기 전에 연결이 닫힘. 요청한 쪽의 취소(브라우저 이동, 채팅 중단 등)와 Nginx `proxy_read_timeout`(일반 `/api/` 30초, `/api/chat/` 300초) 초과가 섞이며 둘을 구분하지 못한다. 외부 요청의 취소는 Cloudflare가 origin 연결까지 전달할 때만 여기에 잡히며, 전달하는지는 확인하지 않았다.
 - 함께 세는 요청: Nginx를 지난 요청, frontend SSR의 직접 호출, 컨테이너 healthcheck(30초마다)와 외부 probe(60초마다)의 `GET /api/`. 방문자가 없어도 `2xx`가 분당 3건쯤 늘므로, 요청이 적은 시간대의 오류 비율은 실제보다 낮게 보인다. 내부 metrics scrape는 세지 않는다.
 - 세지 못하는 응답: Nginx가 만든 응답(502/504, 403 등)과 Cloudflare 52x, Node가 앱에 넘기기 전에 거절한 응답(요청 줄·header 파싱 오류 400, header 크기 초과 431, header 수신 시간 초과 408), 처리 중이거나 프로세스가 죽으며 끊긴 요청.
-- 증감은 `increase(filmott_http_responses_total{job="filmott-process",outcome="5xx"}[10m])`처럼 본다. 전환 뒤 이전 slot으로 rollback하면 counter가 그 slot의 누적값으로 돌아가 `increase`가 실제보다 크게 튈 수 있다. 시작 시각이 바뀐 구간의 급증은 전환부터 의심한다.
+- 증감은 `increase(filmott_http_responses_total{job="filmott-process",outcome="5xx"}[10m])`처럼 본다. slot이 바뀌면 counter가 그 slot의 누적값으로 바뀌고 값이 작아졌으면 reset으로 읽혀 `increase`가 실제보다 커진다. 새 slot은 전환 전까지 쌓인 healthcheck 등이라 작지만, 이전 slot으로 rollback하면 크게 튈 수 있다. 시작 시각이 바뀐 구간의 급증은 전환부터 의심한다.
 
 외부 probe가 실패할 때 어느 계층부터 볼지 정하는 표다. 추정 규칙이며 원인을 확정하지 않는다. `up`은 job별 값이고, 지표는 30초마다 오므로 1~2분을 함께 본다.
 
@@ -186,6 +192,6 @@ docker run --rm --network none -v /private/tmp/filmott-monitoring-render:/data:r
 python3 ops/monitoring/test/integration.py
 ```
 
-integration검사는임시Docker network/컨테이너와localhost전용port를사용하고종료시본인이만든자원만정리한다. 실제Alloy/Nginx/Prometheus/Grafana를실행하며backend/API수치는의도적fixture다. 허용 범위 검사는 histogram(`le`)·허용 label 통과, `filmott_` 밖 지표·허용하지 않은 label 값·release 위조 차단, label 충돌 결과, `sample_limit` 경계(같으면 통과·1개 초과면 `up=0`)를 실제 Alloy로 확인한다. 빠른transport검사는scrape2초/timeout1초,Grafana전송검사는critical대기0초/평가10초로단축한다. 실제30초scrape와5/10분경고지속시간의완료를이실습으로주장하지않으며원래시간조건은promtool로검증한다. Cloud계정수집과사용자이메일/Discord수신은운영연결후별도확인한다.
+integration검사는임시Docker network/컨테이너와localhost전용port를사용하고종료시본인이만든자원만정리한다. 실제Alloy/Nginx/Prometheus/Grafana를실행하며backend/API수치는의도적fixture다. 허용 범위 검사는 histogram(`le`)·허용 label 통과, `filmott_` 밖 지표·허용하지 않은 label 값·release 위조 차단, label 충돌 결과, `sample_limit` 경계(같으면 통과·1개 초과면 `up=0`)를 실제 Alloy로 확인한다. 대시보드 검사는 fixture의 cache·task·outcome 값을 backend 소스의 고정 목록과, 전체 sample 수를 위 "예상 규모"와 비교한 뒤 cache·background·응답 결과·재시작 행의 모든 query가 그 series를 빠짐없이 내는지 본다. 재시작 query는 1분 늦게 값을 내므로 이 검사에만 1분 남짓 걸린다. 빠른transport검사는scrape2초/timeout1초,Grafana전송검사는critical대기0초/평가10초로단축한다. 실제30초scrape와5/10분경고지속시간의완료를이실습으로주장하지않으며원래시간조건은promtool로검증한다. Cloud계정수집과사용자이메일/Discord수신은운영연결후별도확인한다.
 
 공식근거: [Alloy remote-write](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.remote_write/), [Grafana alert파일](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/), [Grafana Free](https://grafana.com/pricing/).
