@@ -322,7 +322,6 @@ describe('채팅 실제 SDK·업무·HTTP SSE 계약', () => {
         harness.app.get(ChatService),
         'sendMessageStream',
       );
-      await harness.app.listen(0, '127.0.0.1');
       const url = new URL('/api/chat/messages', await harness.app.getUrl());
       const body = JSON.stringify({
         content: recommendation ? '드라마 영화 추천해줘' : '안녕',
@@ -1076,7 +1075,6 @@ describe('채팅 실제 SDK·업무·HTTP SSE 계약', () => {
     );
     let client: http.ClientRequest | undefined;
     try {
-      await harness.app.listen(0, '127.0.0.1');
       const url = new URL('/api/chat/messages', await harness.app.getUrl());
       const body = JSON.stringify({ content: '드라마 영화 추천해줘' });
       await deadline(

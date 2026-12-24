@@ -6,9 +6,39 @@ import {
   DeleteObjectCommand,
   ListBucketsCommand,
 } from '@aws-sdk/client-s3';
+import type { Server } from 'node:http';
 import { createContractApp } from './contracts/contract-app';
+import { createE2eTestApp } from './integration/helpers/test-app';
 
 describe('계약 검사 외부 통신 격리', () => {
+  it.each([
+    [
+      'createContractApp',
+      async () => {
+        const harness = await createContractApp();
+        return { app: harness.app, close: () => harness.close() };
+      },
+    ],
+    [
+      'createE2eTestApp',
+      async () => {
+        const app = await createE2eTestApp();
+        return { app, close: () => app.close() };
+      },
+    ],
+  ] as const)(
+    '%s은 요청이 다른 프로세스로 가지 않도록 127.0.0.1에만 열려 있어야 한다',
+    async (_name, create) => {
+      const { app, close } = await create();
+      try {
+        const server = app.getHttpServer() as Server;
+        expect(server.address()).toMatchObject({ address: '127.0.0.1' });
+      } finally {
+        await close();
+      }
+    },
+  );
+
   it('미등록 Axios·fetch 요청은 통신 전에 실패하고 누락 증거를 남겨야 한다', async () => {
     const originalAdapter = axios.defaults.adapter;
     const originalFetch = globalThis.fetch;

@@ -121,10 +121,8 @@ const waitForCount = async (app: INestApplication, total = 1) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 };
-const listen = async (app: INestApplication) => {
-  await app.listen(0, '127.0.0.1');
-  return (app.getHttpServer().address() as AddressInfo).port;
-};
+const portOf = (app: INestApplication) =>
+  (app.getHttpServer().address() as AddressInfo).port;
 /** 원문을 그대로 보내고 서버가 연결을 닫을 때까지 받은 응답을 돌려준다. */
 const exchange = (port: number, raw: string) =>
   new Promise<string>((resolve) => {
@@ -146,7 +144,8 @@ describe('HTTP 응답 결과 계측', () => {
     app = moduleRef.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');
     app.enableCors({ origin: 'http://e2e.filmott.local', credentials: true });
-    await app.init();
+    // 열지 않은 server를 supertest에 넘기면 macOS에서 다른 프로세스의 포트로 접속할 수 있다.
+    await app.listen(0, '127.0.0.1');
   });
   afterEach(async () => {
     releaseSlow?.();
@@ -228,7 +227,7 @@ describe('HTTP 응답 결과 계측', () => {
   });
 
   it('응답을 끝내기 전에 연결이 닫히면 aborted로 한 번만 세야 한다', async () => {
-    const port = await listen(app);
+    const port = portOf(app);
     const started = new Promise<void>((resolve) => {
       slowStarted = resolve;
     });
@@ -250,7 +249,7 @@ describe('HTTP 응답 결과 계측', () => {
   });
 
   it('열린 SSE는 끝날 때 세고, 끝까지 보내면 2xx, 도중에 끊기면 aborted여야 한다', async () => {
-    const port = await listen(app);
+    const port = portOf(app);
     const open = () =>
       new Promise<IncomingMessage>((resolve, reject) => {
         const client = httpRequest({
@@ -284,7 +283,7 @@ describe('HTTP 응답 결과 계측', () => {
   });
 
   it('같은 연결로 이어진 요청도 요청마다 한 번씩 세야 한다', async () => {
-    const port = await listen(app);
+    const port = portOf(app);
     const get = (connection: string) =>
       `GET /api/probe/ok HTTP/1.1\r\nHost: e2e\r\nConnection: ${connection}\r\n\r\n`;
     await exchange(port, get('keep-alive') + get('keep-alive') + get('close'));
@@ -293,7 +292,7 @@ describe('HTTP 응답 결과 계측', () => {
   });
 
   it('Node가 request 이벤트 없이 거절한 응답은 세지 못한다', async () => {
-    const port = await listen(app);
+    const port = portOf(app);
     expect(await exchange(port, 'private-broken\r\n\r\n')).toContain(' 400 ');
     expect(
       await exchange(

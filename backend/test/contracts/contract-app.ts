@@ -12,6 +12,7 @@ import axios, { AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/configure-app';
 import { getIntegrationDatabaseConfig } from '../integration/helpers/database';
+import { listenOnLoopback } from '../integration/helpers/listen';
 
 export interface ContractS3Fixture {
   command: 'PutObjectCommand' | 'DeleteObjectCommand';
@@ -178,7 +179,7 @@ export async function createContractApp(transport: ContractTransport = {}) {
       .compile();
     app = module.createNestApplication({ logger: false });
     configureApp(app);
-    await app.init();
+    await listenOnLoopback(app);
     return {
       app,
       httpCalls,

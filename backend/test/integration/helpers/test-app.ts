@@ -15,6 +15,7 @@ import { configureApp } from '../../../src/configure-app';
 import { KobisService } from '../../../src/integrations/kobis/kobis.service';
 import { TmdbService } from '../../../src/integrations/tmdb/tmdb.service';
 import { createIntegrationTypeOrmOptions } from './database';
+import { listenOnLoopback } from './listen';
 
 interface IntegrationAppOptions {
   imports?: NonNullable<ModuleMetadata['imports']>;
@@ -164,6 +165,6 @@ export async function createE2eTestApp(): Promise<INestApplication> {
 
   const app = moduleFixture.createNestApplication();
   configureApp(app);
-  await app.init();
+  await listenOnLoopback(app);
   return app;
 }
