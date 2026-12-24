@@ -16,7 +16,7 @@
 - 허용하지 않은 label이 붙은 경우: label은 지워지고 값은 남는다. 그 label만 다른 series가 여럿이면 지운 뒤 같은 series가 되어 **같은 시각의 첫 값만 남고 나머지는 오류·로그 없이 사라진다**(실제 Alloy v1.20 + Prometheus 3 integration 검사에서 확인, `prometheus_remote_storage_samples_failed_total` 0). 개인정보는 새지 않지만 합계·rate가 틀리고, 첫 series가 사라지면 counter가 다른 series 값으로 바뀌어 증감이 튄다. Grafana Cloud(Mimir)에 같은 시각의 다른 값이 둘 다 도달하면 duplicate timestamp로 거부되어 실패 counter가 오를 수 있으나 Cloud에서는 확인하지 않았다. 새 지표의 label은 backend 테스트에서 고정한다.
 - `filmott-process` scrape 상한: `sample_limit = 1000`, `body_size_limit = "256KiB"`. release는 4 sample/4KiB 그대로다.
   - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 239(메모리 3 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54)에 `up`·scrape 사용량 2를 더해 `filmott-process` 242 series다. 이 문서의 다른 곳은 이 값을 "약 240"으로 가리킨다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
-  - 상한을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패한다(`up=0`이 되고 메모리 지표도 끊겨 기존 scrape 실패·데이터 누락 경고가 울린다). 그래서 현재 규모의 4배 이상을 둔다. `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}`가 60%를 넘기 시작하면 상한을 올리기 전에 label 값을 줄인다.
+  - 상한을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패한다(`up=0`이 되고 메모리 지표도 끊겨 기존 scrape 실패·데이터 누락 경고가 울린다). 그래서 현재 규모의 4배 이상을 둔다. `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}`(대시보드 "앱 지표 sample 수 / scrape 한도")가 60%를 넘기 시작하면 상한을 올리기 전에 label 값을 줄인다.
   - Grafana Cloud Free는 active series 10k다. Pro 문서 기준 과금 사용량은 `max(active series, 총 DPM / 1)`이고 30초 scrape는 series당 2 DPM이므로, 상한까지 차도 1000 series × 2 = 2000(Free의 20%)이다. Free에 같은 DPM 규칙이 적용되는지는 공개 문서에 없어 보수적으로 같다고 본다. 나머지는 synthetic probe와 여유분이다.
   - 응답 크기: HELP/TYPE를 포함해 sample당 200B로 잡아도 1000 sample은 약 200KB라 256KiB 안이다. body 한도보다 sample 한도가 먼저 걸린다(integration 검사가 `body_size_limit ≥ 200B × sample_limit`을 확인한다).
   - collector 자원: 1000 series면 시간당 12만 sample로 WAL은 수 MB/시간이다. 1시간 보존 목표로도 WAL tmpfs 256MiB·memory 768MiB에 비해 작다(추정치이며 실제 사용량은 `docker stats`로 확인한다).
@@ -98,7 +98,7 @@ backend 지표를 되돌리거나 label 값을 줄이고, 상한을 올릴 때�
 node ops/monitoring/render.mjs --datasource 실제_DATASOURCE_UID --out /private/tmp/filmott-monitoring-render
 ```
 
-- `dashboard.json`: Grafana Dashboards → New → Import에서JSON으로가져온다. 메모리,up,현재release,remote-write지연과공개API probe를표시한다. 공개probe미설정시해당panel은No data다.
+- `dashboard.json`: Grafana Dashboards → New → Import에서JSON으로가져온다. 메모리,up,현재release,remote-write지연과공개API probe를표시한다. 공개probe미설정시해당panel은No data다. "앱 지표 sample 수 / scrape 한도"는 `filmott-process` 응답 sample 수를 `sample_limit` 대비 비율로 보여 준다. "채팅 응답 시간" 행은 단계별 p50/p90과 평균(어느 단계가 느린가), 요청→첫 글자·답변 호출→첫 글자·완료까지의 p50/p90, 결과별 건수와 failed·aborted 비율, 진행 중 요청과 답변 재시도를 보여 준다. 채팅은 하루 수십~수백 건이라 추이는 1시간 창 `increase`, 요약은 선택 기간 전체(`$__range`)로 계산하고, 요청이 없는 창의 분위수(NaN)는 비워 둔다. 표본이 수십 건 미만이면 p90은 참고만 한다. integration 검사는 이 query들이 실제 Prometheus에서 값을 내는지 확인한다.
 - `grafana-alerts.json`: Grafana file-provisioning형식이며**Cloud에파일을놓는방식으로적용할수없다**. Cloud UI에서동일query/threshold/for/NoData/Error/label을입력하거나현재지원되는alerting API로변환해적용한다. 로컬Grafana검사는이파일을실제provisioning해해석과평가를검증한다.
 - `prometheus-rules.json`: 동일정의에서만든PromQL검증용파일. Cloud alert설치를대신하지않는다.
 - 기본artifact는알림을paused로만든다. 실제수집·수신contact point를확인한뒤`--enable-alerts`로생성하거나UI에서명시적으로활성화한다. 공개probe가준비되면`--with-synthetic`으로공개API규칙을추가한다.

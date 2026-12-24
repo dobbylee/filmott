@@ -151,6 +151,17 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
             assert len(query(name+'_bucket'))==16 and len(query(name+'_count'))==1 and len(query(name+'_sum'))==1
         assert {s['metric']['outcome'] for s in query('filmott_chat_request_duration_seconds_count')}=={'completed','failed','aborted'}
         assert query('filmott_chat_requests_in_flight')[0]['value'][1]=='1' and query('filmott_chat_answer_retries_total')[0]['value'][1]=='2'
+        # dashboard의 채팅 panel query가 실제 Prometheus에서 해석되고, 요청이 쌓이면 값을 낸다.
+        chat_exprs=[(p['title'],t['expr'].replace('$__range','5m')) for p in json.loads((root/'generated/dashboard.json').read_text())['panels']
+                    for t in p.get('targets',[]) if 'filmott_chat_' in t['expr']]
+        assert len(chat_exprs)==17
+        usage=[t['expr'] for p in json.loads((root/'generated/dashboard.json').read_text())['panels'] for t in p.get('targets',[]) if 'scrape_sample_limit' in t['expr']]
+        assert len(usage)==1
+        wait_for('dashboard 한도 대비 사용량',lambda: 0<float(query(usage[0])[0]['value'][1])<0.5)
+        for title,expr in chat_exprs:
+            wait_for('dashboard query '+title,lambda: len(query(expr))>0,30)
+        stage_p90=query(chat_exprs[1][1])
+        assert {s['metric']['stage'] for s in stage_p90}=={'context','intent','reference','search','answer'} and all(0<float(s['value'][1])<=60 for s in stage_p90)
         # fixture는 backend 계약처럼 label series를 첫 scrape부터 0으로 낸다(처음 값이 0이 아니면 increase가 그만큼 빠뜨린다).
         assert all(s['value'][1]=='0' for s in query('min_over_time(filmott_chat_request_duration_seconds_count[10m])')), '채팅 count가 0에서 시작하지 않음'
         status=query('filmott_fixture_status_total')
