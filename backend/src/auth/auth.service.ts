@@ -3,6 +3,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -14,6 +15,11 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { Cron } from '@nestjs/schedule';
+import {
+  BackgroundTaskMetrics,
+  trackBackground,
+} from '../monitoring/background-task-metrics';
+
 import { LoginDto } from './dto/login.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { SocialProfile } from './interfaces/social-profile.interface';
@@ -55,6 +61,7 @@ export class AuthService {
     @InjectRepository(RefreshToken)
     private refreshTokenRepo: Repository<RefreshToken>,
     private dataSource: DataSource,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   async validateUser(email: string, pass: string): Promise<SafeUser> {
@@ -187,11 +194,17 @@ export class AuthService {
 
   @Cron('0 3 * * *', { name: 'clean-expired-tokens', timeZone: 'Asia/Seoul' })
   async cleanExpiredTokens(): Promise<void> {
-    await this.refreshTokenRepo
-      .createQueryBuilder('rt')
-      .delete()
-      .where('expires_at < :now', { now: new Date() })
-      .execute();
+    await trackBackground(
+      this.backgroundTasks,
+      'refresh_token_cleanup',
+      async () => {
+        await this.refreshTokenRepo
+          .createQueryBuilder('rt')
+          .delete()
+          .where('expires_at < :now', { now: new Date() })
+          .execute();
+      },
+    );
   }
 
   async handleSocialCallback(

@@ -13,6 +13,7 @@ import { IntentAnalyzerService } from '../src/chat/intent-analyzer';
 import { ChatMetrics } from '../src/chat/chat-metrics';
 import { MetricsRegistry } from '../src/monitoring/metrics-registry';
 import { CacheMetrics } from '../src/monitoring/cache-metrics';
+import { BackgroundTaskMetrics } from '../src/monitoring/background-task-metrics';
 import { ContentsCacheMetrics } from '../src/contents/contents-cache-metrics';
 import { RecommendationCacheMetrics } from '../src/recommendation/recommendation-cache-metrics';
 import { ChatCacheMetrics } from '../src/chat/chat-cache-metrics';
@@ -56,6 +57,7 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
       ContentsCacheMetrics,
       RecommendationCacheMetrics,
       ChatCacheMetrics,
+      BackgroundTaskMetrics,
     ];
     const registrations = [
       ...harness.app.get(ModulesContainer).values(),
@@ -67,6 +69,35 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
     expect(() =>
       assertProviderOwnership(registrations, expected),
     ).not.toThrow();
+  });
+
+  it('background 작업 소유자는 선택 주입이 비지 않고 앱의 단일 계측 provider를 받아야 한다', () => {
+    // 선택 주입은 모듈 import가 빠지면 조용히 undefined가 되므로 실제 앱에서 확인한다.
+    const metrics = harness.app.get(BackgroundTaskMetrics);
+    // 소유자를 나열하지 않고, backgroundTasks 필드를 가진 provider instance를 모두 모은다.
+    const owners = new Map<string, unknown>();
+    for (const module of harness.app.get(ModulesContainer).values()) {
+      for (const wrapper of module.providers.values()) {
+        const instance: unknown = wrapper.instance;
+        if (
+          typeof instance === 'object' &&
+          instance !== null &&
+          'backgroundTasks' in instance
+        ) {
+          owners.set(
+            `${module.metatype.name}/${String(wrapper.name)}`,
+            instance.backgroundTasks,
+          );
+        }
+      }
+    }
+    // 수집이 비면 검사가 아무것도 확인하지 않으므로 현재 소유자 수 이상이어야 한다.
+    expect(owners.size).toBeGreaterThanOrEqual(6);
+    expect(
+      [...owners]
+        .filter(([, injected]) => injected !== metrics)
+        .map(([owner]) => owner),
+    ).toEqual([]);
   });
 
   it('실제 DB metadata는 application entity 집합과 같은 class를 테이블별로 한 번만 사용해야 한다', () => {

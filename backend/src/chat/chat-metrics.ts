@@ -22,6 +22,9 @@ const DURATION_BUCKETS = [
   0.05, 0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 15, 30, 60,
 ];
 
+// 연결이 끊긴 뒤 처리가 멈추기까지. 대부분 즉시 멈추고, 늦으면 AI·DB 호출 하나 길이다.
+const DISCONNECT_DRAIN_BUCKETS = [0.1, 0.5, 1, 2, 5, 10, 30, 60];
+
 const elapsedSeconds = (startedAt: number) =>
   (performance.now() - startedAt) / 1000;
 
@@ -34,6 +37,11 @@ export interface ChatRequestTimer {
   markText(): void;
   /** 보낸 본문을 화면에서 지웠다(reset). 첫 글자는 다음 본문부터 다시 잰다. */
   resetText(): void;
+  /**
+   * 사용자 연결이 끊겼다. 처리가 끝나기 전 처음 한 번만 센다.
+   * 끊긴 뒤에도 처리 중인 요청 수와, 끊긴 뒤 처리가 끝나기까지의 시간을 남긴다.
+   */
+  markDisconnected(): void;
   /**
    * 요청 종료. 처음 한 번만 기록한다. 첫 글자 시간은 완료된 요청에서만,
    * 끝까지 화면에 남은 답변의 첫 조각 기준으로 한 번 기록한다.
@@ -54,6 +62,8 @@ export class ChatMetrics {
   private readonly requestDuration: Histogram<'outcome'>;
   private readonly inFlight: Gauge;
   private readonly answerRetries: Counter;
+  private readonly disconnectedInFlight: Gauge;
+  private readonly disconnectDrain: Histogram;
 
   constructor(metricsRegistry: MetricsRegistry) {
     const registers = [metricsRegistry.registry];
@@ -93,6 +103,17 @@ export class ChatMetrics {
       help: 'Chat answers regenerated after an invalid structured response.',
       registers,
     });
+    this.disconnectedInFlight = new Gauge({
+      name: 'filmott_chat_disconnected_requests_in_flight',
+      help: 'Chat requests still being processed after the client disconnected.',
+      registers,
+    });
+    this.disconnectDrain = new Histogram({
+      name: 'filmott_chat_disconnect_drain_seconds',
+      help: 'Seconds from client disconnect to the end of chat processing.',
+      buckets: DISCONNECT_DRAIN_BUCKETS,
+      registers,
+    });
     // label series는 첫 관측 때 생기므로, 재시작 뒤 첫 실패·중단이 increase에서 빠지지 않게
     // 시작할 때 모든 label 값을 0으로 만들어 둔다.
     for (const stage of CHAT_STAGES) this.stageDuration.zero({ stage });
@@ -108,6 +129,8 @@ export class ChatMetrics {
       null;
     let finished = false;
     let inFlightCounted = false;
+    let disconnectedAt: number | null = null;
+    let disconnectedCounted = false;
     this.safely('in_flight', () => {
       this.inFlight.inc();
       inFlightCounted = true;
@@ -144,12 +167,28 @@ export class ChatMetrics {
         if (finished) return;
         visibleText = null;
       },
+      markDisconnected: () => {
+        if (finished || disconnectedAt !== null) return;
+        disconnectedAt = performance.now();
+        this.safely('disconnected', () => {
+          this.disconnectedInFlight.inc();
+          disconnectedCounted = true;
+        });
+      },
       finish: (outcome) => {
         if (finished) return;
         finished = true;
         const endedAt = performance.now();
         if (inFlightCounted)
           this.safely('in_flight', () => this.inFlight.dec());
+        if (disconnectedAt !== null) {
+          const drainSeconds = (endedAt - disconnectedAt) / 1000;
+          if (disconnectedCounted)
+            this.safely('disconnected', () => this.disconnectedInFlight.dec());
+          this.safely('disconnected', () =>
+            this.disconnectDrain.observe(drainSeconds),
+          );
+        }
         this.safely('request', () =>
           this.requestDuration.observe(
             { outcome },

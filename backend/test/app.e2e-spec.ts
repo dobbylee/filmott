@@ -7,6 +7,10 @@ import { createE2eTestApp } from './integration/helpers/test-app';
 import { ProcessMetricsService } from '../src/monitoring/process-metrics.service';
 import { getHeapStatistics } from 'node:v8';
 import { METRIC_LABEL_VALUE_PATTERN } from '../src/monitoring/metric-labels';
+import {
+  BACKGROUND_TASK_OUTCOMES,
+  BACKGROUND_TASKS,
+} from '../src/monitoring/background-task-metrics';
 
 describe('실제 AppModule HTTP e2e', () => {
   let app: INestApplication;
@@ -82,12 +86,18 @@ describe('실제 AppModule HTTP e2e', () => {
         ...new Set(Object.keys(values).map((key) => key.replace(/\{.*$/, ''))),
       ].sort(),
     ).toEqual([
+      'filmott_background_task_runs_total',
+      'filmott_background_tasks_running',
       'filmott_cache_bytes',
       'filmott_cache_entries',
       'filmott_chat_answer_first_text_seconds_bucket',
       'filmott_chat_answer_first_text_seconds_count',
       'filmott_chat_answer_first_text_seconds_sum',
       'filmott_chat_answer_retries_total',
+      'filmott_chat_disconnect_drain_seconds_bucket',
+      'filmott_chat_disconnect_drain_seconds_count',
+      'filmott_chat_disconnect_drain_seconds_sum',
+      'filmott_chat_disconnected_requests_in_flight',
       'filmott_chat_first_text_seconds_bucket',
       'filmott_chat_first_text_seconds_count',
       'filmott_chat_first_text_seconds_sum',
@@ -128,10 +138,14 @@ describe('실제 AppModule HTTP e2e', () => {
         .filter((line: string) => line.startsWith('# TYPE '))
         .sort(),
     ).toEqual([
+      '# TYPE filmott_background_task_runs_total counter',
+      '# TYPE filmott_background_tasks_running gauge',
       '# TYPE filmott_cache_bytes gauge',
       '# TYPE filmott_cache_entries gauge',
       '# TYPE filmott_chat_answer_first_text_seconds histogram',
       '# TYPE filmott_chat_answer_retries_total counter',
+      '# TYPE filmott_chat_disconnect_drain_seconds histogram',
+      '# TYPE filmott_chat_disconnected_requests_in_flight gauge',
       '# TYPE filmott_chat_first_text_seconds histogram',
       '# TYPE filmott_chat_request_duration_seconds histogram',
       '# TYPE filmott_chat_requests_in_flight gauge',
@@ -140,6 +154,20 @@ describe('실제 AppModule HTTP e2e', () => {
       '# TYPE filmott_node_heap_used_bytes gauge',
       '# TYPE filmott_process_resident_memory_bytes gauge',
     ]);
+    // background 작업은 실행 전에도 작업마다 실행 중 수와 가능한 종료 상태가 모두 있어야 한다.
+    expect(
+      Object.keys(values)
+        .filter((key) => key.startsWith('filmott_background_'))
+        .sort(),
+    ).toEqual(
+      BACKGROUND_TASKS.flatMap((task) => [
+        `filmott_background_tasks_running{task="${task}"}`,
+        ...BACKGROUND_TASK_OUTCOMES[task].map(
+          (outcome) =>
+            `filmott_background_task_runs_total{task="${task}",outcome="${outcome}"}`,
+        ),
+      ]).sort(),
+    );
     // cache gauge는 소유 모듈이 등록한 고정 이름만, 읽기에 성공한 값만 낸다.
     const cacheSeries = (name: string) =>
       Object.keys(values)

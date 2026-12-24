@@ -11,6 +11,7 @@ import { TmdbModule } from '../integrations/tmdb/tmdb.module';
 import { ContentsModule } from '../contents/contents.module';
 import { RecommendationModule } from '../recommendation/recommendation.module';
 import { FrontendCacheModule } from '../integrations/frontend-cache/frontend-cache.module';
+import { MonitoringModule } from '../monitoring/monitoring.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { FrontendCacheModule } from '../integrations/frontend-cache/frontend-cac
     ContentsModule,
     RecommendationModule,
     FrontendCacheModule,
+    MonitoringModule,
   ],
   controllers: [RankingsController],
   providers: [

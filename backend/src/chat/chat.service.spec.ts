@@ -2425,6 +2425,84 @@ describe('ChatService', () => {
         expect(values.filmott_chat_requests_in_flight).toBe(0);
       });
 
+      it('연결이 끊긴 뒤에도 처리 중인 요청을 세고 처리가 끝나면 줄이며 끊긴 뒤 처리 시간을 남겨야 한다', async () => {
+        setupEmptyUserContext();
+        const controller = new AbortController();
+        let disconnectedDuringIntent: number | undefined;
+        mockIntentAnalyzerService.analyzeIntent.mockImplementationOnce(
+          async () => {
+            controller.abort();
+            // 끊긴 뒤에도 의도 분석이 끝나기 전까지는 처리 중이다.
+            disconnectedDuringIntent = (await sampleValues())
+              .filmott_chat_disconnected_requests_in_flight;
+            return { ...emptyIntent };
+          },
+        );
+
+        await service.sendMessageStream(
+          1,
+          '추천해줘',
+          [],
+          jest.fn(),
+          controller.signal,
+        );
+
+        expect(disconnectedDuringIntent).toBe(1);
+        const values = await sampleValues();
+        expect(values.filmott_chat_disconnected_requests_in_flight).toBe(0);
+        expect(values.filmott_chat_disconnect_drain_seconds_count).toBe(1);
+        expect(values.filmott_chat_requests_in_flight).toBe(0);
+      });
+
+      it('처리가 실패로 끝나도 끊긴 뒤 처리 중 수를 줄여야 한다', async () => {
+        setupEmptyUserContext();
+        const controller = new AbortController();
+        mockRecommendationSearchService.searchSimilar.mockImplementationOnce(
+          () => {
+            controller.abort();
+            return Promise.reject(new Error('search failed'));
+          },
+        );
+
+        await expect(
+          service.sendMessageStream(
+            1,
+            '추천해줘',
+            [],
+            jest.fn(),
+            controller.signal,
+          ),
+        ).rejects.toThrow('search failed');
+
+        const values = await sampleValues();
+        expect(values.filmott_chat_disconnected_requests_in_flight).toBe(0);
+        expect(values.filmott_chat_disconnect_drain_seconds_count).toBe(1);
+      });
+
+      it('처리가 끝난 뒤 닫힌 정상 연결은 끊긴 요청으로 세지 않아야 한다', async () => {
+        setupEmptyUserContext();
+        mockRecommendationSearchService.searchSimilar.mockResolvedValue([
+          candidate,
+        ]);
+        mockStreamingResponse([validAnswer]);
+        const controller = new AbortController();
+
+        await service.sendMessageStream(
+          1,
+          '추천해줘',
+          [],
+          jest.fn(),
+          controller.signal,
+        );
+        // 응답을 끝내면 Express가 close를 보내 abort된다.
+        controller.abort();
+
+        const values = await sampleValues();
+        expect(requestCount(values, 'completed')).toBe(1);
+        expect(values.filmott_chat_disconnected_requests_in_flight).toBe(0);
+        expect(values.filmott_chat_disconnect_drain_seconds_count).toBe(0);
+      });
+
       it('답변 스트림이 중단 오류를 던져도 실패가 아닌 중단으로 기록해야 한다', async () => {
         setupEmptyUserContext();
         mockRecommendationSearchService.searchSimilar.mockResolvedValue([

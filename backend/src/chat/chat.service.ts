@@ -76,6 +76,9 @@ export class ChatService {
     // 단계별 시간과 종료 상태를 기록한다. 중단·실패한 단계의 시간은 남기지 않는다.
     // 완료는 done을 실제로 보낸 요청만이다. 중단 뒤 throw된 오류는 실패가 아닌 중단이다.
     const timer = this.chatMetrics.startRequest();
+    // 연결이 끊긴 뒤에도 처리가 이어지는 시간을 잰다. 처리가 끝나면 listener를 뗀다.
+    const onAbort = () => timer.markDisconnected();
+    signal?.addEventListener('abort', onAbort, { once: true });
     let doneSent = false;
     const timedEmit: SseEmitter = (event, data) => {
       if (!signal?.aborted) {
@@ -98,6 +101,8 @@ export class ChatService {
     } catch (error) {
       timer.finish(signal?.aborted ? 'aborted' : 'failed');
       throw error;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
     timer.finish(
       doneSent ? 'completed' : signal?.aborted ? 'aborted' : 'failed',

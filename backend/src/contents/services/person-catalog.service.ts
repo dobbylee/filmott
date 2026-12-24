@@ -3,7 +3,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { BackgroundTaskMetrics } from '../../monitoring/background-task-metrics';
 import { Cron } from '@nestjs/schedule';
 import {
   isTmdbConnectionResetError,
@@ -24,6 +26,7 @@ export class PersonCatalogService {
   constructor(
     private readonly tmdbService: TmdbService,
     private readonly adultService: AdultContentService,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   private readonly personDetailCache = new PersonCache<TmdbPersonDetail>(
@@ -151,6 +154,16 @@ export class PersonCatalogService {
 
   @Cron('0 */6 * * *', { name: 'person-cache-cleanup', timeZone: 'Asia/Seoul' })
   cleanupExpiredPersonCache(): void {
+    if (this.backgroundTasks) {
+      this.backgroundTasks.trackSync('person_cache_cleanup', () =>
+        this.removeExpiredPersonCache(),
+      );
+      return;
+    }
+    this.removeExpiredPersonCache();
+  }
+
+  private removeExpiredPersonCache(): void {
     const now = Date.now();
     let detailRemoved = 0;
     let creditsRemoved = 0;

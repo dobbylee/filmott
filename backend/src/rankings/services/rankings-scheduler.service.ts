@@ -1,5 +1,9 @@
 import * as Sentry from '@sentry/nestjs';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BackgroundTaskMetrics,
+  trackBackground,
+} from '../../monitoring/background-task-metrics';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
@@ -10,6 +14,19 @@ import {
   getYesterdayTargetDate,
 } from '../rankings-date.util';
 import { summarizeExternalApiError } from '../../common/external-api-error.util';
+/**
+ * 박스오피스 cron 결과 분류. undefined는 재시도가 필요 없어 건너뛴 경우,
+ * 빈 배열은 저장한 랭킹이 없는 경우(KOBIS 미집계 또는 sync 서비스가 삼킨 수집 실패)다.
+ */
+const classifyBoxOffice = <T extends Ranking[] | void>(
+  result: T,
+): 'succeeded' | 'skipped' | 'empty' =>
+  result === undefined
+    ? 'skipped'
+    : result.length === 0
+      ? 'empty'
+      : 'succeeded';
+
 @Injectable()
 export class RankingsSchedulerService {
   private readonly logger = new Logger(RankingsSchedulerService.name);
@@ -17,6 +34,7 @@ export class RankingsSchedulerService {
     @InjectRepository(Ranking)
     private readonly rankingRepo: Repository<Ranking>,
     private readonly syncService: RankingsSyncService,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   private static readonly DAILY_BOX_OFFICE_CATEGORY = 'daily-box-office';
@@ -34,9 +52,15 @@ export class RankingsSchedulerService {
     timeZone: 'Asia/Seoul',
   })
   async scheduleDailyBoxOfficeMidnight(): Promise<Ranking[]> {
-    return this.syncService.fetchDailyBoxOffice(
-      'daily-box-office-midnight',
-      'warn',
+    return trackBackground(
+      this.backgroundTasks,
+      'ranking_daily_box_office',
+      () =>
+        this.syncService.fetchDailyBoxOffice(
+          'daily-box-office-midnight',
+          'warn',
+        ),
+      classifyBoxOffice,
     );
   }
 
@@ -49,6 +73,18 @@ export class RankingsSchedulerService {
     timeZone: 'Asia/Seoul',
   })
   async retryDailyBoxOfficeIfMissing(): Promise<Ranking[] | void> {
+    // 랭킹 수 확인(DB) 실패는 그대로 던져져 failed가 된다.
+    return trackBackground(
+      this.backgroundTasks,
+      'ranking_daily_box_office',
+      () => this.retryDailyBoxOfficeIfMissingUntracked(),
+      classifyBoxOffice,
+    );
+  }
+
+  private async retryDailyBoxOfficeIfMissingUntracked(): Promise<
+    Ranking[] | void
+  > {
     const targetDate = getYesterdayTargetDate();
     const existingCount = await this.rankingRepo.count({
       where: {
@@ -93,9 +129,15 @@ export class RankingsSchedulerService {
     timeZone: 'Asia/Seoul',
   })
   async scheduleDailyBoxOfficeStabilization(): Promise<Ranking[]> {
-    return this.syncService.fetchDailyBoxOffice(
-      'daily-box-office-stabilization',
-      'report',
+    return trackBackground(
+      this.backgroundTasks,
+      'ranking_daily_box_office',
+      () =>
+        this.syncService.fetchDailyBoxOffice(
+          'daily-box-office-stabilization',
+          'report',
+        ),
+      classifyBoxOffice,
     );
   }
 
@@ -108,9 +150,12 @@ export class RankingsSchedulerService {
     timeZone: 'Asia/Seoul',
   })
   async scheduleDailyBoxOfficeNoon(): Promise<Ranking[]> {
-    return this.syncService.fetchDailyBoxOffice(
-      'daily-box-office-noon',
-      'report',
+    return trackBackground(
+      this.backgroundTasks,
+      'ranking_daily_box_office',
+      () =>
+        this.syncService.fetchDailyBoxOffice('daily-box-office-noon', 'report'),
+      classifyBoxOffice,
     );
   }
 
@@ -123,9 +168,15 @@ export class RankingsSchedulerService {
     timeZone: 'Asia/Seoul',
   })
   async scheduleWeeklyBoxOffice(): Promise<Ranking[]> {
-    return this.syncService.fetchWeeklyBoxOffice(
-      'weekly-box-office-primary',
-      'warn',
+    return trackBackground(
+      this.backgroundTasks,
+      'ranking_weekly_box_office',
+      () =>
+        this.syncService.fetchWeeklyBoxOffice(
+          'weekly-box-office-primary',
+          'warn',
+        ),
+      classifyBoxOffice,
     );
   }
 
@@ -138,6 +189,23 @@ export class RankingsSchedulerService {
     timeZone: 'Asia/Seoul',
   })
   async retryWeeklyBoxOfficeIfMissing(): Promise<Ranking[] | void> {
+    // 랭킹 수 확인(DB) 실패는 빈 배열로 삼키지만 daily와 같이 failed로 센다.
+    let completenessCheckFailed = false;
+    return trackBackground(
+      this.backgroundTasks,
+      'ranking_weekly_box_office',
+      () =>
+        this.retryWeeklyBoxOfficeIfMissingUntracked(() => {
+          completenessCheckFailed = true;
+        }),
+      (result) =>
+        completenessCheckFailed ? 'failed' : classifyBoxOffice(result),
+    );
+  }
+
+  private async retryWeeklyBoxOfficeIfMissingUntracked(
+    onCompletenessCheckFailed: () => void,
+  ): Promise<Ranking[] | void> {
     const targetDate = getLastWeekTargetDate();
     let existingCount: number;
     try {
@@ -160,6 +228,7 @@ export class RankingsSchedulerService {
         errorSummary,
       );
       Sentry.captureException(errorSummary);
+      onCompletenessCheckFailed();
       return [];
     }
 
@@ -190,10 +259,14 @@ export class RankingsSchedulerService {
   }
   @Cron('0 6 * * *', { name: 'daily-trending', timeZone: 'Asia/Seoul' })
   async fetchAllTrending(): Promise<void> {
-    return this.syncService.fetchAllTrending();
+    return trackBackground(this.backgroundTasks, 'ranking_trending', () =>
+      this.syncService.fetchAllTrending(),
+    );
   }
   @Cron('0 7 * * *', { name: 'korean-tv-discover', timeZone: 'Asia/Seoul' })
   async fetchKoreanTvDiscover(): Promise<void> {
-    return this.syncService.fetchKoreanTvDiscover();
+    return trackBackground(this.backgroundTasks, 'ranking_korean_tv', () =>
+      this.syncService.fetchKoreanTvDiscover(),
+    );
   }
 }

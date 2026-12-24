@@ -12,6 +12,7 @@ import { RefreshToken } from './entities/refresh-token.entity';
 import { GoogleService } from './social/google.service';
 import { KakaoService } from './social/kakao.service';
 import { NaverService } from './social/naver.service';
+import { MonitoringModule } from '../monitoring/monitoring.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { NaverService } from './social/naver.service';
     ConfigModule,
     HttpModule,
     TypeOrmModule.forFeature([RefreshToken]),
+    MonitoringModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

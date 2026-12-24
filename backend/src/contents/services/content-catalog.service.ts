@@ -3,7 +3,13 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import {
+  BackgroundTaskMetrics,
+  trackBackground,
+} from '../../monitoring/background-task-metrics';
+
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Content } from '../content.entity';
@@ -26,6 +32,7 @@ export class ContentCatalogService {
     private readonly contentRepo: Repository<Content>,
     private readonly tmdbService: TmdbService,
     private readonly indexingService: ContentIndexingService,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   private readonly refreshingIds = new Set<string>();
@@ -116,10 +123,15 @@ export class ContentCatalogService {
 
   private refreshInBackground(tmdbId: number, type: 'movie' | 'tv'): void {
     const key = `${type}:${tmdbId}`;
-    if (this.refreshingIds.has(key)) return;
+    if (this.refreshingIds.has(key)) {
+      this.backgroundTasks?.skipped('content_detail_refresh');
+      return;
+    }
     this.refreshingIds.add(key);
 
-    this.fetchAndSave(tmdbId, type, false)
+    trackBackground(this.backgroundTasks, 'content_detail_refresh', () =>
+      this.fetchAndSave(tmdbId, type, false),
+    )
       .catch((error) => {
         this.logger.warn(
           `백그라운드 갱신 실패 (${key}): ${error instanceof Error ? error.message : String(error)}`,

@@ -74,6 +74,36 @@ describe('채팅 응답 시간 계측', () => {
     );
   });
 
+  it('연결이 끊긴 요청은 처리가 끝날 때까지 한 번만 세고 끊긴 뒤 처리 시간을 남겨야 한다', async () => {
+    const timer = metrics.startRequest();
+    advance(1);
+    timer.markDisconnected();
+    timer.markDisconnected();
+    expect(await text()).toContain(
+      'filmott_chat_disconnected_requests_in_flight 1\n',
+    );
+    advance(2.5);
+    timer.finish('aborted');
+    // 끝난 뒤 닫힌 연결은 세지 않는다.
+    timer.markDisconnected();
+    const finished = metrics.startRequest();
+    finished.finish('completed');
+    finished.markDisconnected();
+
+    const output = await text();
+    expect(output).toContain(
+      'filmott_chat_disconnected_requests_in_flight 0\n',
+    );
+    expect(output).toContain('filmott_chat_disconnect_drain_seconds_sum 2.5\n');
+    expect(output).toContain('filmott_chat_disconnect_drain_seconds_count 1\n');
+    expect(output).toContain(
+      'filmott_chat_disconnect_drain_seconds_bucket{le="2"} 0\n',
+    );
+    expect(output).toContain(
+      'filmott_chat_disconnect_drain_seconds_bucket{le="5"} 1\n',
+    );
+  });
+
   it('답변 첫 글자는 화면에 남은 답변을 만든 호출의 시작부터 재야 한다', async () => {
     const timer = metrics.startRequest();
     advance(2);

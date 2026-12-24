@@ -12,7 +12,17 @@ import type {
 } from '../rankings-sync.types';
 import { RANKINGS_REVALIDATE_TAGS } from '../rankings.constants';
 import * as Sentry from '@sentry/nestjs';
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import {
+  BackgroundTaskMetrics,
+  trackBackground,
+} from '../../monitoring/background-task-metrics';
+
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ranking } from '../ranking.entity';
@@ -40,6 +50,7 @@ export class RankingsSyncService {
     private readonly contentCatalogService: ContentCatalogService,
     private readonly metadataService: ContentMetadataService,
     private readonly revalidateService: RevalidateService,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   /**
@@ -538,8 +549,9 @@ export class RankingsSyncService {
   }
 
   private cacheMetadataInBackground(contentIds: number[]): void {
-    this.metadataService
-      .batchCacheByContentIds(contentIds)
+    trackBackground(this.backgroundTasks, 'ranking_metadata', () =>
+      this.metadataService.batchCacheByContentIds(contentIds),
+    )
       .then((result) => {
         this.logger.log(
           `Metadata 배치 캐싱 완료: cached=${result.cached}, skipped=${result.skipped}, failed=${result.failed}`,

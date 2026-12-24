@@ -1,5 +1,10 @@
 import { ContentCatalogService } from '../contents/services/content-catalog.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BackgroundTaskMetrics,
+  trackBackground,
+} from '../monitoring/background-task-metrics';
+
 import { DataSource } from 'typeorm';
 import { ContentDiscoveryService } from '../contents/services/content-discovery.service';
 import { ContentMetadataService } from './content-metadata.service';
@@ -33,6 +38,7 @@ export class RecommendationCandidateService {
     private readonly contentDiscoveryService: ContentDiscoveryService,
     private readonly dataSource: DataSource,
     private readonly contentCatalogService: ContentCatalogService,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   selectConfirmedRecommendationCandidates(
@@ -82,7 +88,9 @@ export class RecommendationCandidateService {
 
     if (contentIds.length === 0) return;
 
-    this.metadataService.batchCacheByContentIds(contentIds).catch((error) => {
+    trackBackground(this.backgroundTasks, 'recommendation_metadata', () =>
+      this.metadataService.batchCacheByContentIds(contentIds),
+    ).catch((error) => {
       this.logger.warn(
         `추천 후보 metadata 캐싱 실패: ${error instanceof Error ? error.message : String(error)}`,
       );
