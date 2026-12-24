@@ -135,6 +135,23 @@ function handleSseLine(
   return currentEvent;
 }
 
+async function readRateLimitMessage(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === 'object' &&
+      body !== null &&
+      'message' in body &&
+      typeof body.message === 'string'
+    ) {
+      return body.message;
+    }
+  } catch {
+    // 본문이 없거나 JSON이 아니면 기본 안내를 사용한다.
+  }
+  return '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.';
+}
+
 export async function sendChatMessage(
   content: string,
   history: ChatHistoryMessage[],
@@ -186,7 +203,7 @@ export async function sendChatMessage(
       return;
     }
     if (response.status === 429) {
-      callbacks.onError('요청이 너무 많습니다. 잠시 후 다시 시도해주세요.');
+      callbacks.onError(await readRateLimitMessage(response));
       return;
     }
     callbacks.onError('메시지 전송에 실패했습니다.');

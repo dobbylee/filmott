@@ -83,6 +83,7 @@ describe('채팅 실제 SDK·업무·HTTP SSE 계약', () => {
     respond = () => streamResponse(message);
     harness = await createContractApp({
       openaiKey: 'contract-openai-key',
+      chatAnonymousDailyLimit: '15',
       fetch: async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
         if (!url.startsWith('https://api.openai.com/v1/')) {
@@ -596,6 +597,23 @@ describe('채팅 실제 SDK·업무·HTTP SSE 계약', () => {
     await send('2001:db8:0:1:ffff::1').expect(429);
     await send('2001:db8:0:2::1').expect(201);
     expect(calls).toHaveLength(12);
+  });
+
+  it('비로그인 하루 상한은 IP와 관계없이 적용하고 로그인·잘못된 요청에는 영향이 없어야 한다', async () => {
+    const user = await fixtures.user();
+    const token = harness.app.get(JwtService).sign({ sub: user.id });
+    const send = (index: number, body: object = { content: '안녕' }) =>
+      request(harness.app.getHttpServer())
+        .post('/api/chat/messages')
+        .set('X-Forwarded-For', `203.0.113.${index}`)
+        .send(body);
+    for (let index = 0; index < 5; index++) await send(index, {}).expect(400);
+    for (let index = 10; index < 25; index++) await send(index).expect(201);
+    const blocked = await send(30).expect(429);
+    expect(blocked.headers['content-type']).toContain('application/json');
+    expect(blocked.body.message).toContain('로그인하면 계속');
+    await send(31).auth(token, { type: 'bearer' }).expect(201);
+    expect(calls).toHaveLength(16);
   });
 
   it('실제 개인화 조회는 로그인 7개와 익명 0개이며 OTT와 선호 결과를 유지해야 한다', async () => {

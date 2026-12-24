@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
+import { AnonymousChatQuotaService } from './anonymous-chat-quota.service';
 import { ChatThrottlerGuard } from './chat-throttler.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 
@@ -18,7 +19,13 @@ describe('ChatController', () => {
     const module: TestingModule = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }])],
       controllers: [ChatController],
-      providers: [{ provide: ChatService, useValue: mockChatService }],
+      providers: [
+        { provide: ChatService, useValue: mockChatService },
+        {
+          provide: AnonymousChatQuotaService,
+          useValue: { consume: jest.fn() },
+        },
+      ],
     }).compile();
 
     controller = module.get<ChatController>(ChatController);

@@ -163,6 +163,11 @@ blue_green_smoke_sse() (
     rm -f "$headers" "$body" 2>/dev/null || true
     rmdir "$temporary" 2>/dev/null || true
   }
+  explain_sse_rejection() {
+    if tr -d '\r' < "$headers" 2>/dev/null | grep -Eq '^HTTP/[0-9.]+ 429'; then
+      blue_green_smoke_error '비로그인 채팅 상한(429)으로 SSE를 확인하지 못했습니다. 서비스 이상이 아니면 require_sse=false로 다시 배포하세요.'
+    fi
+  }
   trap cleanup_sse EXIT
   if [ -n "$ready_file" ] || [ -n "$cutover_file" ] ||
     [ -n "$success_file" ] || [ -n "$failure_file" ]; then
@@ -185,7 +190,10 @@ blue_green_smoke_sse() (
       tr -d '\r' < "$headers" | grep -qi '^content-type: text/event-stream'; then
       break
     fi
-    kill -0 "$curl_pid" 2>/dev/null || return 1
+    if ! kill -0 "$curl_pid" 2>/dev/null; then
+      explain_sse_rejection
+      return 1
+    fi
     [ "$attempt" -eq 100 ] || sleep 0.1 || return 1
   done
   tr -d '\r' < "$headers" | grep -qi '^content-type: text/event-stream' || return 1

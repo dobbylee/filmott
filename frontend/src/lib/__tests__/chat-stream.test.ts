@@ -187,6 +187,16 @@ describe('sendChatMessage', () => {
     expect(callbacks.onError).toHaveBeenCalledWith('요청이 너무 많습니다. 잠시 후 다시 시도해주세요.');
   });
 
+  it('429 응답에 서버 안내가 있으면 그대로 보여준다', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+      Response.json({ message: '로그인하면 계속 이용할 수 있습니다.' }, { status: 429 }),
+    );
+
+    await sendChatMessage('테스트', [], callbacks);
+
+    expect(callbacks.onError).toHaveBeenCalledWith('로그인하면 계속 이용할 수 있습니다.');
+  });
+
   it('credentials include와 JSON body로 fetch를 호출한다', async () => {
     const fetchSpy = vi
       .spyOn(global, 'fetch')

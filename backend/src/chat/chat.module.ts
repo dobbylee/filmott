@@ -10,6 +10,7 @@ import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { IntentAnalyzerService } from './intent-analyzer';
 import { ChatContextService } from './chat-context.service';
+import { AnonymousChatQuotaService } from './anonymous-chat-quota.service';
 import { ChatResponseStreamService } from './chat-response-stream.service';
 
 @Module({
@@ -24,6 +25,7 @@ import { ChatResponseStreamService } from './chat-response-stream.service';
     IntentAnalyzerService,
     ChatContextService,
     ChatResponseStreamService,
+    AnonymousChatQuotaService,
   ],
 })
 export class ChatModule {}

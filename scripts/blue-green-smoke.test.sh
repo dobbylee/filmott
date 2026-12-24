@@ -55,6 +55,9 @@ blue_green_smoke_curl() {
         printf 200
       fi
       ;;
+    sse-limited)
+      printf 'HTTP/2 429 \r\nContent-Type: application/json\r\n\r\n' > "$headers"
+      ;;
     sse)
       printf 'HTTP/1.1 %s OK\r\nContent-Type: text/event-stream\r\nX-Filmott-Slot: blue\r\n\r\n' \
         "${SSE_STATUS:-200}" > "$headers"
@@ -116,6 +119,14 @@ MOCK_MODE=sse
 FILMOTT_EXPECTED_SLOT=blue blue_green_smoke_sse https://filmott.kr > /dev/null
 SSE_STATUS=201 FILMOTT_EXPECTED_SLOT=blue \
   blue_green_smoke_sse https://filmott.kr > /dev/null
+MOCK_MODE=sse-limited
+set +e
+output="$(blue_green_smoke_sse https://filmott.kr 2>&1)"
+status=$?
+set -e
+assert_status 1 "$status" 'SSE rate limit'
+[[ "$output" == *'require_sse=false'* ]]
+MOCK_MODE=sse
 export FILMOTT_SSE_READY_FILE="${test_root}/sse.ready"
 export FILMOTT_SSE_CUTOVER_FILE="${test_root}/sse.cutover"
 export FILMOTT_SSE_SUCCESS_FILE="${test_root}/sse.success"

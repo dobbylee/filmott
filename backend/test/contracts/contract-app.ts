@@ -25,6 +25,7 @@ export interface ContractTransport {
   http?: (config: InternalAxiosRequestConfig) => unknown;
   fetch?: typeof globalThis.fetch;
   openaiKey?: string;
+  chatAnonymousDailyLimit?: string;
 }
 
 // 업무 provider는 실제 구현을 사용하고 외부 I/O 경계만 fixture로 대체한다.
@@ -43,6 +44,7 @@ export async function createContractApp(transport: ContractTransport = {}) {
     CORS_ORIGIN: 'http://contract.filmott.local',
     REVALIDATE_SECRET: 'contract-revalidate-secret',
     OPENAI_API_KEY: transport.openaiKey ?? '',
+    CHAT_ANONYMOUS_DAILY_LIMIT: transport.chatAnonymousDailyLimit ?? '',
     TMDB_API_KEY: 'contract-tmdb-key',
     KOBIS_API_KEY: 'contract-kobis-key',
     R2_ACCOUNT_ID: 'contract',
