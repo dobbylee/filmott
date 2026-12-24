@@ -175,6 +175,10 @@ fallback="$(request 'https://filmott.kr/_next/static/old.js?v=1')"
    "$fallback" == *'"url":"/_next/static/old.js?v=1"'* ]] || {
   echo '이전 슬롯 정적 자산 fallback이 깨졌습니다.' >&2; exit 1;
 }
+fallback="$(request -H 'X-Real-IP: 198.51.100.6' 'https://filmott.kr/_next/static/old.js?v=1')"
+[[ "$fallback" == *'"identity":"blue-first"'* && "$fallback" == *'"realIp":"127.0.0.1"'* ]] || {
+  echo '정적 자산 fallback이 방문자가 보낸 X-Real-IP를 전달했습니다.' >&2; exit 1;
+}
 BLUE_GREEN_ACTIVE_SLOT=blue
 BLUE_GREEN_ACTIVE_SHA="$active_sha"
 BLUE_GREEN_INACTIVE_SLOT=green
@@ -240,6 +244,12 @@ expect_client_ip() {
   return 1
 }
 expect_client_ip 127.0.0.1
+# Nginx는 정적 파일로, Next.js는 프로필로 해석하는 경로로도 IP를 위조할 수 없어야 한다.
+output="$(request --path-as-is -H 'X-Real-IP: 198.51.100.6' \
+  'https://filmott.kr/profile/7%2F..%2F..%2F_next%2Fstatic%2Fx')"
+[[ "$output" == *'"realIp":"127.0.0.1"'* && "$output" == *'"url":"/profile/7%2F..%2F..%2F_next%2Fstatic%2Fx"'* ]] || {
+  printf '인코딩된 경로로 X-Real-IP 위조 가능\n%s\n' "$output" >&2; exit 1;
+}
 printf 'set_real_ip_from 127.0.0.1;\n' >> "$FILMOTT_UPSTREAM_FILE"
 docker exec "$proxy" nginx -t
 docker exec "$proxy" nginx -s reload
