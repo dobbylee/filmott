@@ -4,8 +4,23 @@
 
 ## 수집과 예산
 
-- `nginx:9080/metrics` → active backend의 heap used/limit·RSS. `nginx:9080/release` → 현재 Nginx slot/SHA. 두 scrape는 별도 요청이므로 전환 순간의 원자적 snapshot은 아니다.
-- scrape 30초/timeout8초, exporter 응답 크기·sample 수 제한. 애플리케이션 메모리는 3 gauge, release는1 gauge, scrape up과 remote-write 상태만 전송한다. label은 고정 job/instance/service/environment 및 release slot/SHA만 남긴다.
+- `nginx:9080/metrics` → active backend가 내보내는 `filmott_` 접두사 앱 지표(heap used/limit·RSS, 채팅 응답 시간 등). `nginx:9080/release` → 현재 Nginx slot/SHA. 두 scrape는 별도 요청이므로 전환 순간의 원자적 snapshot은 아니다.
+- scrape 30초/timeout 8초. 전송 허용 범위는 job별로 고정한다(`config.alloy`의 `prometheus.relabel "allowed"`).
+  - `filmott-process`: `filmott_[a-zA-Z0-9_]+`, `up`, 한도 대비 사용량용 `scrape_samples_scraped`·`scrape_sample_limit`(`extra_metrics = true`). 단 `filmott_active_release_info`는 release scrape에서만 받고, 앱 지표에 붙은 `slot`·`sha`는 값을 비워 없앤다(앱 응답으로 release를 위조하거나 이 두 label로 임의 값을 보내지 못한다).
+  - `filmott-release`: `filmott_active_release_info`, `up`. `filmott-collector`: `up`과 remote-write 상태 3종.
+  - label 이름: `__name__|job|instance|slot|sha|le|stage|outcome|cache|task`만 남기고(`slot`·`sha`는 release job에서만 남는다) 고정 `service`/`environment`를 붙인다. backend는 새 지표에 `le`, `stage`, `outcome`, `cache`, `task` 밖의 label을 쓰지 않는다.
+  - label 값: `stage|outcome|cache|task`는 32자 이하 `[a-z0-9_]`, `le`는 숫자 형식(`[0-9]{1,24}(\.[0-9]{1,24})?([eE][+-]?[0-9]{1,3})?`)이나 `+Inf`여야 한다. 음수 경계는 받지 않는다. 하나라도 어긋난 series는 **통째로 버린다**. 이메일·URL·한글 문장·하이픈이 든 UUID·전화번호(`010-1234-5678`)처럼 `-`·`@`·`/`·공백·대문자가 든 값은 전송되지 않는다.
+  - 이 검사로 **막지 못하는 값**: 숫자만 있는 id, 소문자 영단어(닉네임, 한 단어 검색어), 32자 이하 소문자 hex(하이픈 없는 hash·token 일부), `le`에 넣은 숫자. 값의 의미는 검사할 수 없으므로 backend가 고정 목록(enum)으로만 값을 정하고 테스트로 고정한다.
+  - Prometheus 3 parser는 classic histogram의 `le`를 float 표기로 바꾼다(`1` → `1.0`). query에서 `le`를 정확히 지정할 때 주의한다.
+- 지표 추가 규칙: 이름이 `filmott_`로 시작하고 위 label 이름·값 규칙을 지키면 서버 작업 없이 다음 배포부터 수집된다. 이 규칙이나 상한을 바꿀 때만 collector 재생성이 필요하다. label이 있는 series는 프로세스 시작 때 0으로 만들어 둔다. 처음 나타난 series의 첫 값은 `increase`가 세지 않아 재시작·slot 전환 직후 건수가 빠지기 때문이다. 이 전제에서 series 수는 요청 수와 무관하게 시작부터 고정된다.
+- 허용하지 않은 label이 붙은 경우: label은 지워지고 값은 남는다. 그 label만 다른 series가 여럿이면 지운 뒤 같은 series가 되어 **같은 시각의 첫 값만 남고 나머지는 오류·로그 없이 사라진다**(실제 Alloy v1.20 + Prometheus 3 integration 검사에서 확인, `prometheus_remote_storage_samples_failed_total` 0). 개인정보는 새지 않지만 합계·rate가 틀리고, 첫 series가 사라지면 counter가 다른 series 값으로 바뀌어 증감이 튄다. Grafana Cloud(Mimir)에 같은 시각의 다른 값이 둘 다 도달하면 duplicate timestamp로 거부되어 실패 counter가 오를 수 있으나 Cloud에서는 확인하지 않았다. 새 지표의 label은 backend 테스트에서 고정한다.
+- `filmott-process` scrape 상한: `sample_limit = 1000`, `body_size_limit = "256KiB"`. release는 4 sample/4KiB 그대로다.
+  - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 239(메모리 3 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54)에 `up`·scrape 사용량 2를 더해 `filmott-process` 242 series다. 이 문서의 다른 곳은 이 값을 "약 240"으로 가리킨다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
+  - 상한을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패한다(`up=0`이 되고 메모리 지표도 끊겨 기존 scrape 실패·데이터 누락 경고가 울린다). 그래서 현재 규모의 4배 이상을 둔다. `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}`가 60%를 넘기 시작하면 상한을 올리기 전에 label 값을 줄인다.
+  - Grafana Cloud Free는 active series 10k다. Pro 문서 기준 과금 사용량은 `max(active series, 총 DPM / 1)`이고 30초 scrape는 series당 2 DPM이므로, 상한까지 차도 1000 series × 2 = 2000(Free의 20%)이다. Free에 같은 DPM 규칙이 적용되는지는 공개 문서에 없어 보수적으로 같다고 본다. 나머지는 synthetic probe와 여유분이다.
+  - 응답 크기: HELP/TYPE를 포함해 sample당 200B로 잡아도 1000 sample은 약 200KB라 256KiB 안이다. body 한도보다 sample 한도가 먼저 걸린다(integration 검사가 `body_size_limit ≥ 200B × sample_limit`을 확인한다).
+  - collector 자원: 1000 series면 시간당 12만 sample로 WAL은 수 MB/시간이다. 1시간 보존 목표로도 WAL tmpfs 256MiB·memory 768MiB에 비해 작다(추정치이며 실제 사용량은 `docker stats`로 확인한다).
+- Nginx 9080은 `proxy_buffering off`로 backend 응답을 그대로 흘리고 전역 gzip을 적용하며 응답 크기 제한이 없어 바꾸지 않았다. integration 검사는 `sample_limit`과 같은 크기의 응답이 실제 Nginx를 지나 모두 도착하는지, 1개를 넘기면 `up=0`이 되고 `scrape_samples_scraped`가 실제 수(한도+1)를 보고했다가 복구되는지를 확인한다.
 - collector CPU0.5, memory768MiB(swap추가없음), PID128, WAL tmpfs256MiB, 임시경로16MiB, 로그 최대10MiB×3. host port·Docker socket·host filesystem·privileged 권한은 없다. readonly filesystem과nonroot UID/GID473으로 실행한다.
 - WAL는최대1시간보존을목표로하며15분마다truncate한다. 이것은정확한보존보장이아니다. 실제용량hard limit은tmpfs이며memory한도에도포함된다. collector재생성시WAL가사라지고,장애가길면표본이손실된다. 누락은Cloud경고/그래프공백으로표시하며0으로보정하지않는다.
 - 원격endpoint: Japan `prod-ap-northeast-0`, stack `neatcloset2931`, Prometheus username3629559. 읽기query와쓰기remote-write주소는다르다. token은이폴더에저장하지않는다.
@@ -26,7 +41,54 @@ docker compose --env-file .env -f docker-compose.prod.yml \
   -f ops/monitoring/compose.yml --profile monitoring up -d --no-deps alloy
 ```
 
-Cloud Explore에서 `up{job=~"filmott-process|filmott-release|filmott-collector"}`가각1인지확인하고,세메모리gauge와현재release를확인한다. Alloy UI의컴포넌트healthy만으로원격전송성공을판정하지않는다. `prometheus_remote_storage_queue_highest_sent_timestamp_seconds`의최신성및Cloud표본시각을확인한다. secret읽기실패/401은0건수집성공이아니다.
+Cloud Explore에서 `up{job=~"filmott-process|filmott-release|filmott-collector"}`가각1인지확인하고,세메모리gauge와현재release를확인한다. Alloy UI의컴포넌트healthy만으로원격전송성공을판정하지않는다. `prometheus_remote_storage_queue_highest_sent_timestamp_seconds`의최신성및Cloud표본시각을확인한다. secret읽기실패/401은0건수집성공이아니다. 이미 실행 중인 collector의 설정을 바꿀 때는 아래 "수집 규칙을 바꾼 뒤 collector 재생성"을 따른다.
+
+## 지표를 늘린 backend와 collector 설정의 적용 순서
+
+collector는 재생성하기 전까지 시작할 때 읽은 설정을 계속 쓴다. 접두사 허용 이전 설정은 `sample_limit = 16`이고, 새 지표가 든 backend는 요청이 없어도 약 240 sample(위 "예상 규모")을 낸다.
+
+- 순서: **수집 설정 커밋 배포 → 아래 collector 재생성·확인 → 지표를 늘린 backend 배포.** 새 설정은 옛 backend(메모리 지표 3개)와 호환되므로 먼저 적용해도 공백이 없다.
+- 순서를 지키지 못하면 새 backend가 active가 된 순간부터 collector를 재생성할 때까지 `filmott-process` scrape 전체가 실패한다. `up{job="filmott-process"}=0`이 되고 메모리 3종이 끊기며, `filmott-scrape-failed`(2분 뒤 warning)와 `filmott-telemetry-missing`(3분 뒤 critical) 알림이 울린다. release scrape는 영향이 없다. 재생성하면 다음 scrape(30초 안)부터 복구되며 그 사이 표본은 되살아나지 않는다.
+- 롤백 제약: 새 backend가 떠 있는 동안 collector 설정만 옛 설정으로 되돌리면 같은 실패가 다시 난다. collector를 되돌려야 하면 backend를 지표 이전 버전으로 먼저 되돌리거나 collector를 중지한다(중지하면 위 누락 알림이 울린다).
+- 이후 같은 규칙 안에서 지표를 늘릴 때는 이 순서가 필요 없다. 상한(1000)에 가까워지거나 규칙을 바꿀 때만 다시 이 순서를 따른다.
+
+## 수집 규칙을 바꾼 뒤 collector 재생성
+
+일반 배포는 Alloy를 재생성하지 않는다. 설정 파일 내용이 바뀌어도 Compose 설정은 같아서 `up -d`만으로는 새 설정을 읽지 않으므로 `--force-recreate`가 필요하다. `config.alloy`를 바꾼 커밋이 배포된 뒤 서버 저장소 루트에서 한 번 실행한다. WAL은 tmpfs라 재생성할 때 비워지고 1분 안팎의 그래프 공백이 생길 수 있다.
+
+```sh
+git log -1 --format=%H                                          # 배포된 SHA와 같아야 한다
+grep -c 'filmott-process;(filmott_' ops/monitoring/config.alloy  # 1이면 접두사 허용 설정이다
+docker compose --env-file .env -f docker-compose.prod.yml \
+  -f ops/monitoring/compose.yml --profile monitoring config --quiet
+docker compose --env-file .env -f docker-compose.prod.yml \
+  -f ops/monitoring/compose.yml --profile monitoring up -d --no-deps --force-recreate alloy
+docker compose --env-file .env -f docker-compose.prod.yml \
+  -f ops/monitoring/compose.yml --profile monitoring ps alloy
+docker compose --env-file .env -f docker-compose.prod.yml \
+  -f ops/monitoring/compose.yml --profile monitoring logs --since 5m alloy
+```
+
+2분쯤 지나 Grafana Explore(Cloud Prometheus datasource)에서 확인한다.
+
+| query | 기대 |
+| --- | --- |
+| `up{job=~"filmott-process\|filmott-release\|filmott-collector"}` | 세 job 모두 1 |
+| `count by (job) ({service="filmott"})` | `filmott-process`가 새 지표 배포 전 6(메모리 3·`up`·scrape 사용량 2). 배포 후에는 위 "예상 규모"(약 240)에 가깝고, label series를 시작 때 만들어 두므로 요청이 쌓여도 늘지 않는다 |
+| `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}` | 0.6 미만. `scrape_sample_limit`이 1000이면 새 설정이 적용된 것이다 |
+| `time() - prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="filmott-collector"}` | 60초 미만 |
+| `increase(prometheus_remote_storage_samples_failed_total{job="filmott-collector"}[10m])` | 0 |
+| `filmott_node_heap_used_bytes{job="filmott-process"}`, `filmott_active_release_info{job="filmott-release"}` | 기존처럼 값이 있다 |
+| `count by (__name__) ({__name__=~"filmott_chat_.+"})` | 채팅 지표 배포 후 결과가 나온다 |
+
+한도 초과는 로그로 진단하지 않는다. collector 로그 레벨이 warn이라 Alloy v1.20에서는 sample 한도 초과 메시지가 남지 않는다(integration 검사에서 확인). `up{job="filmott-process"} == 0`이면서 `scrape_samples_scraped{job="filmott-process"}`가 `scrape_sample_limit`보다 크면 sample 한도 초과다. 실패한 scrape도 실제 sample 수를 보고한다. `up=0`인데 sample 수가 한도 이하이거나 0이면 backend 응답 실패·timeout·body 한도 초과를 의심하고 응답을 직접 본다(운영 nginx 이미지의 BusyBox `wget`으로 확인한 형태).
+
+```sh
+docker compose --env-file .env -f docker-compose.prod.yml \
+  exec -T nginx wget -T 10 -qO- http://127.0.0.1:9080/metrics | wc -lc
+```
+
+backend 지표를 되돌리거나 label 값을 줄이고, 상한을 올릴 때는 위 예산 계산을 다시 한다. 문제가 있으면 아래 "복구와 배포순서"의 명령으로 collector만 중지한다.
 
 ## 대시보드와 경고
 
@@ -70,6 +132,6 @@ docker run --rm --network none -v /private/tmp/filmott-monitoring-render:/data:r
 python3 ops/monitoring/test/integration.py
 ```
 
-integration검사는임시Docker network/컨테이너와localhost전용port를사용하고종료시본인이만든자원만정리한다. 실제Alloy/Nginx/Prometheus/Grafana를실행하며backend/API수치는의도적fixture다. 빠른transport검사는scrape2초/timeout1초,Grafana전송검사는critical대기0초/평가10초로단축한다. 실제30초scrape와5/10분경고지속시간의완료를이실습으로주장하지않으며원래시간조건은promtool로검증한다. Cloud계정수집과사용자이메일/Discord수신은운영연결후별도확인한다.
+integration검사는임시Docker network/컨테이너와localhost전용port를사용하고종료시본인이만든자원만정리한다. 실제Alloy/Nginx/Prometheus/Grafana를실행하며backend/API수치는의도적fixture다. 허용 범위 검사는 histogram(`le`)·허용 label 통과, `filmott_` 밖 지표·허용하지 않은 label 값·release 위조 차단, label 충돌 결과, `sample_limit` 경계(같으면 통과·1개 초과면 `up=0`)를 실제 Alloy로 확인한다. 빠른transport검사는scrape2초/timeout1초,Grafana전송검사는critical대기0초/평가10초로단축한다. 실제30초scrape와5/10분경고지속시간의완료를이실습으로주장하지않으며원래시간조건은promtool로검증한다. Cloud계정수집과사용자이메일/Discord수신은운영연결후별도확인한다.
 
 공식근거: [Alloy remote-write](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.remote_write/), [Grafana alert파일](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/), [Grafana Free](https://grafana.com/pricing/).

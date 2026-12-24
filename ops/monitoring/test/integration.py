@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -83,6 +84,10 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         command('node',str(ROOT/'ops/monitoring/render.mjs'),'--datasource','filmott-prometheus','--out',str(root/'generated'),'--enable-alerts')
         # 원래 지속시간은 promtool로 검증하고, 전송 검사는 scrape 주기/timeout만 단축한다.
         config = Path(os.environ.get('FILMOTT_ALLOY_CONFIG_UNDER_TEST', ROOT/'ops/monitoring/config.alloy')).read_text()
+        # 운영 sample_limit을 fixture에 전달해 '한도+1이면 scrape 전체 실패'를 실제 값으로 검사한다.
+        process_limits = re.search(r'prometheus\.scrape "process" \{.*?sample_limit = (\d+).*?body_size_limit = "(\d+)KiB"', config, re.S)
+        sample_limit = int(process_limits.group(1))
+        assert 300 <= sample_limit <= 2000 and int(process_limits.group(2)) * 1024 >= sample_limit * 200
         (root/'config.alloy').write_text(config.replace('scrape_interval = "30s"','scrape_interval = "2s"').replace('scrape_timeout = "8s"','scrape_timeout = "1s"'))
         (root/'token').write_text('fixture-token\n')
         # 실제 운영 overlay의 자원/노출/secret 계약을 확인한다. 값은 출력하지 않는다.
@@ -120,8 +125,8 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
             data = request(prom_url+'/api/v1/query?'+urllib.parse.urlencode({'query':expr}))
             assert data['status'] == 'success'
             return data['data']['result']
-        blue = start('backend-blue','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=blue'],['node','/fixture/server.cjs'])
-        green = start('backend-green','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=green'],['node','/fixture/server.cjs'])
+        blue = start('backend-blue','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=blue','-e',f'FIXTURE_SAMPLE_LIMIT={sample_limit}'],['node','/fixture/server.cjs'])
+        green = start('backend-green','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=green','-e',f'FIXTURE_SAMPLE_LIMIT={sample_limit}'],['node','/fixture/server.cjs'])
         gateway = start('gateway','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=gateway','-p','127.0.0.1::8080'],['node','/fixture/server.cjs'])
         fixture_containers.extend([(blue,3001),(green,3001),(gateway,8080)])
         nginx = start('nginx',cfg['services']['nginx']['image'],mount(ROOT/'nginx/nginx.conf','/etc/nginx/conf.d/default.conf')+
@@ -135,10 +140,48 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
              '-e','GRAFANA_METRICS_URL=http://gateway:8080/api/v1/write','-e','GRAFANA_METRICS_USERNAME=fixture'],
             collector['command'])
         wait_for('실제Alloy→Nginx→remote-write→Prometheus',lambda: query('filmott_node_heap_used_bytes{job="filmott-process"}')[0]['value'][1]=='40')
+        # histogram과 허용 label은 통과하고, 접두사 밖·허용하지 않은 label 값·release 위조는 걸러진다.
+        wait_for('histogram le/stage 통과',lambda: len(query('filmott_chat_stage_duration_seconds_bucket{job="filmott-process"}'))==80)
+        stage=query('filmott_chat_stage_duration_seconds_bucket{job="filmott-process"}')
+        assert {s['metric']['stage'] for s in stage}=={'context','intent','reference','search','answer'}
+        # Prometheus 3 scrape parser는 classic histogram의 le를 float 표기(1 → 1.0)로 정규화한다.
+        assert {s['metric']['le'] for s in stage}=={'0.05','0.1','0.25','0.5','1.0','2.0','3.0','4.0','5.0','6.0','8.0','10.0','15.0','30.0','60.0','+Inf'}
+        assert len(query('histogram_quantile(0.5, sum by (le, stage) (filmott_chat_stage_duration_seconds_bucket))'))==5
+        for name in ['filmott_chat_first_text_seconds','filmott_chat_answer_first_text_seconds']:
+            assert len(query(name+'_bucket'))==16 and len(query(name+'_count'))==1 and len(query(name+'_sum'))==1
+        assert {s['metric']['outcome'] for s in query('filmott_chat_request_duration_seconds_count')}=={'completed','failed','aborted'}
+        assert query('filmott_chat_requests_in_flight')[0]['value'][1]=='1' and query('filmott_chat_answer_retries_total')[0]['value'][1]=='2'
+        # fixture는 backend 계약처럼 label series를 첫 scrape부터 0으로 낸다(처음 값이 0이 아니면 increase가 그만큼 빠뜨린다).
+        assert all(s['value'][1]=='0' for s in query('min_over_time(filmott_chat_request_duration_seconds_count[10m])')), '채팅 count가 0에서 시작하지 않음'
+        status=query('filmott_fixture_status_total')
+        assert len(status)==1 and status[0]['metric']['cache']=='tmdb' and status[0]['metric']['outcome']=='completed'
+        wait_for('task label 여유분 수집',lambda: len(query('filmott_fixture_load{task=~"task_[0-9]{4}"}'))==200)
+        wait_for('release 수집',lambda: len(query('filmott_active_release_info'))==1)
         data = query('{service="filmott"}')
-        assert all(set(s['metric']) <= {'__name__','job','instance','slot','sha','service','environment'} for s in data)
-        assert 'fixture-private' not in json.dumps(data)
-        assert not query('private_metric')
+        assert all(set(s['metric']) <= {'__name__','job','instance','slot','sha','le','stage','outcome','cache','task','service','environment'} for s in data)
+        assert 'fixture-private' not in json.dumps(data) and 'fixture-spoof' not in json.dumps(data)
+        assert not query('private_metric') and not query('filmott_fixture_bad_value_total') and not query('filmott_fixture_bad_le_bucket')
+        assert [s['metric']['job'] for s in query('filmott_active_release_info')]==['filmott-release']
+        assert len(query('filmott_fixture_long_le_bucket'))==3, query('filmott_fixture_long_le_bucket')
+        # 앱 지표의 slot·sha는 지워지고, release scrape의 slot·sha는 그대로 남는다.
+        slot_candidate=query('filmott_fixture_slot_total')
+        assert len(slot_candidate)==1 and not {'slot','sha'} & set(slot_candidate[0]['metric']), slot_candidate
+        assert all(not {'slot','sha'} & set(s['metric']) for s in data if s['metric']['job']=='filmott-process')
+        release_info=query('filmott_active_release_info')[0]['metric']
+        assert release_info['slot']=='blue' and release_info['sha']=='a'*40
+        assert all(s['metric']['__name__'].startswith('filmott_') or s['metric']['__name__'] in {'up','scrape_samples_scraped','scrape_sample_limit'}
+                   for s in data if s['metric']['job']=='filmott-process')
+        # 한도 대비 사용량: scrape_sample_limit은 설정값, scrape_samples_scraped는 실제 응답 sample 수다.
+        wait_for('scrape 사용량 지표',lambda: query('scrape_sample_limit{job="filmott-process"}')[0]['value'][1]==str(sample_limit)
+                 and float(query('scrape_samples_scraped{job="filmott-process"}')[0]['value'][1])>200)
+        assert not query('scrape_samples_scraped{job!="filmott-process"}') and not query('scrape_sample_limit{job!="filmott-process"}')
+        assert all(s['metric']['__name__'] in {'up','prometheus_remote_storage_samples_pending','prometheus_remote_storage_samples_failed_total','prometheus_remote_storage_queue_highest_sent_timestamp_seconds'}
+                   for s in data if s['metric']['job']=='filmott-collector')
+        # 허용하지 않은 label(user_id)만 다른 두 series는 label이 지워진 뒤 같은 series가 되고,
+        # 같은 시각의 첫 값(1)만 남는다. 둘째 값(2)은 오류 없이 사라지므로 값이 틀린다는 점을 README에 적는다.
+        collision=query('filmott_fixture_collision_total')
+        assert len(collision)==1 and 'user_id' not in collision[0]['metric'] and collision[0]['value'][1]=='1', collision
+        wait_for('label 충돌 뒤 remote-write 실패 없음',lambda: query('prometheus_remote_storage_samples_failed_total')[0]['value'][1]=='0')
         wait_for('collector상태수집',lambda: query('up{job="filmott-collector"}')[0]['value'][1]=='1')
         settings = json.loads(command('docker','inspect',alloy))[0]['HostConfig']
         assert settings['Memory']==768*1024*1024 and settings['NanoCpus']==500000000
@@ -158,6 +201,20 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         assert query('timestamp(filmott_node_heap_used_bytes)')[0]['value'][1]==old
         write_state(remoteFail=False)
         wait_for('remote-write실패후복구',lambda: float(query('timestamp(filmott_node_heap_used_bytes)')[0]['value'][1])>float(old))
+        # sample_limit과 같은 크기의 응답은 Nginx 9080과 body_size_limit을 지나 모두 도착한다.
+        exposed=[l for l in command('docker','exec',green,'wget','-qO-','http://127.0.0.1:3001/api/internal/metrics').splitlines() if l and not l.startswith('#')]
+        assert len(exposed) < sample_limit / 2
+        write_state(atLimit=True)
+        wait_for('sample_limit 크기 응답 전달',lambda: len(query('filmott_fixture_load'))==sample_limit-(len(exposed)-200) and query('up{job="filmott-process"}')[0]['value'][1]=='1')
+        write_state(atLimit=False)
+        # sample_limit을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패하고, 줄어들면 복구된다.
+        write_state(oversize=True)
+        wait_for('sample_limit 초과 시 scrape 실패',lambda: query('up{job="filmott-process"}')[0]['value'][1]=='0')
+        # 실패한 scrape도 실제 sample 수를 보고하므로 한도 초과를 up=0과 함께 이 값으로 진단한다.
+        # (Alloy v1.20 warn 로그에는 sample limit 초과 메시지가 남지 않는다.)
+        wait_for('한도 초과 sample 수 보고',lambda: query('scrape_samples_scraped{job="filmott-process"}')[0]['value'][1]==str(sample_limit+1))
+        write_state(oversize=False)
+        wait_for('sample_limit 이하로 복구',lambda: query('up{job="filmott-process"}')[0]['value'][1]=='1')
         write_state(scrapeFail=True)
         wait_for('scrape실패up0',lambda: query('up{job="filmott-process"}')[0]['value'][1]=='0')
         write_state(scrapeFail=False)

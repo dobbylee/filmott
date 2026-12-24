@@ -8,8 +8,11 @@ prometheus.scrape "process" {
   metrics_path = "/metrics"
   scrape_interval = "30s"
   scrape_timeout = "8s"
-  sample_limit = 16
-  body_size_limit = "16KiB"
+  // 상한을 넘으면 scrape 전체가 실패(up=0)하므로 예상 규모의 3배 이상을 둔다. 근거는 README "수집과 예산".
+  sample_limit = 1000
+  body_size_limit = "256KiB"
+  // scrape_sample_limit을 함께 내보내 한도 대비 사용량을 대시보드에서 본다.
+  extra_metrics = true
   forward_to = [prometheus.relabel.allowed.receiver]
 }
 
@@ -32,14 +35,9 @@ prometheus.scrape "collector" {
   forward_to = [prometheus.relabel.allowed.receiver]
 }
 
-// metric 이름과 label 이름을 모두 제한해 요청 URL·사용자·collector 원격 URL을 제외한다.
+// metric 이름·label 이름·label 값을 job별로 제한해 요청 URL·사용자·collector 원격 URL을 제외한다.
 prometheus.relabel "allowed" {
   forward_to = [prometheus.remote_write.grafana.receiver]
-  rule {
-    source_labels = ["__name__"]
-    regex = "filmott_node_heap_used_bytes|filmott_node_heap_limit_bytes|filmott_process_resident_memory_bytes|filmott_active_release_info|up|prometheus_remote_storage_samples_pending|prometheus_remote_storage_samples_failed_total|prometheus_remote_storage_queue_highest_sent_timestamp_seconds"
-    action = "keep"
-  }
   rule {
     source_labels = ["job"]
     regex = "integrations/self"
@@ -52,9 +50,42 @@ prometheus.relabel "allowed" {
     target_label = "instance"
     replacement = "alloy"
   }
+  // 앱 지표는 filmott_ 접두사로 받는다. release 정보는 release scrape에서만 받는다.
+  rule {
+    source_labels = ["job", "__name__"]
+    separator = ";"
+    regex = "filmott-process;(filmott_[a-zA-Z0-9_]+|up|scrape_samples_scraped|scrape_sample_limit)|filmott-release;(filmott_active_release_info|up)|filmott-collector;(up|prometheus_remote_storage_samples_pending|prometheus_remote_storage_samples_failed_total|prometheus_remote_storage_queue_highest_sent_timestamp_seconds)"
+    action = "keep"
+  }
+  rule {
+    source_labels = ["job", "__name__"]
+    separator = ";"
+    regex = "filmott-process;filmott_active_release_info"
+    action = "drop"
+  }
+  // slot·sha는 release scrape의 값만 믿는다. 앱 지표에 붙은 slot·sha는 값을 비워 label을 없앤다.
+  rule {
+    source_labels = ["job"]
+    regex = "filmott-process"
+    target_label = "slot"
+    replacement = ""
+  }
+  rule {
+    source_labels = ["job"]
+    regex = "filmott-process"
+    target_label = "sha"
+    replacement = ""
+  }
+  // 허용 label의 값은 짧은 소문자 토큰(le는 숫자 형식/+Inf)만 받는다. 어긋난 series는 통째로 버린다.
+  rule {
+    source_labels = ["le", "stage", "outcome", "cache", "task"]
+    separator = ";"
+    regex = "(|\\+Inf|[0-9]{1,24}(\\.[0-9]{1,24})?([eE][+-]?[0-9]{1,3})?)(;[a-z0-9_]{0,32}){4}"
+    action = "keep"
+  }
   rule {
     action = "labelkeep"
-    regex = "__name__|job|instance|slot|sha"
+    regex = "__name__|job|instance|slot|sha|le|stage|outcome|cache|task"
   }
   rule {
     target_label = "service"
