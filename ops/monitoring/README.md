@@ -15,7 +15,7 @@
 - 지표 추가 규칙: 이름이 `filmott_`로 시작하고 위 label 이름·값 규칙을 지키면 서버 작업 없이 다음 배포부터 수집된다. 이 규칙이나 상한을 바꿀 때만 collector 재생성이 필요하다. label이 있는 series는 프로세스 시작 때 0으로 만들어 둔다. 처음 나타난 series의 첫 값은 `increase`가 세지 않아 재시작·slot 전환 직후 건수가 빠지기 때문이다. 이 전제에서 series 수는 요청 수와 무관하게 시작부터 고정된다.
 - 허용하지 않은 label이 붙은 경우: label은 지워지고 값은 남는다. 그 label만 다른 series가 여럿이면 지운 뒤 같은 series가 되어 **같은 시각의 첫 값만 남고 나머지는 오류·로그 없이 사라진다**(실제 Alloy v1.20 + Prometheus 3 integration 검사에서 확인, `prometheus_remote_storage_samples_failed_total` 0). 개인정보는 새지 않지만 합계·rate가 틀리고, 첫 series가 사라지면 counter가 다른 series 값으로 바뀌어 증감이 튄다. Grafana Cloud(Mimir)에 같은 시각의 다른 값이 둘 다 도달하면 duplicate timestamp로 거부되어 실패 counter가 오를 수 있으나 Cloud에서는 확인하지 않았다. 새 지표의 label은 backend 테스트에서 고정한다.
 - `filmott-process` scrape 상한: `sample_limit = 1000`, `body_size_limit = "256KiB"`. release는 4 sample/4KiB 그대로다.
-  - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 239(메모리 3 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54)에 `up`·scrape 사용량 2를 더해 `filmott-process` 242 series다. 이 문서의 다른 곳은 이 값을 "약 240"으로 가리킨다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
+  - 예상 규모: backend가 모든 label series를 시작 때 0으로 만들어 두므로 요청 전 sample 수가 곧 최대치다. 작성 시점 backend 기준 240(메모리 3 + 시작 시각 1 + 채팅 182: histogram 4종 × 15 bucket, `stage` 5값·`outcome` 3값, gauge·counter + cache·background 작업·연결 끊긴 채팅 지표 54)에 `up`·scrape 사용량 2를 더해 `filmott-process` 243 series다. 정확한 수는 여기에만 적는다. 요청이 쌓여도 늘지 않고, 지표나 label 값을 추가할 때만 늘어난다.
   - 상한을 1개라도 넘으면 부분 수집 없이 scrape 전체가 실패한다(`up=0`이 되고 메모리 지표도 끊겨 기존 scrape 실패·데이터 누락 경고가 울린다). 그래서 현재 규모의 4배 이상을 둔다. `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}`(대시보드 "앱 지표 sample 수 / scrape 한도")가 60%를 넘기 시작하면 상한을 올리기 전에 label 값을 줄인다.
   - Grafana Cloud Free는 active series 10k다. Pro 문서 기준 과금 사용량은 `max(active series, 총 DPM / 1)`이고 30초 scrape는 series당 2 DPM이므로, 상한까지 차도 1000 series × 2 = 2000(Free의 20%)이다. Free에 같은 DPM 규칙이 적용되는지는 공개 문서에 없어 보수적으로 같다고 본다. 나머지는 synthetic probe와 여유분이다.
   - 응답 크기: HELP/TYPE를 포함해 sample당 200B로 잡아도 1000 sample은 약 200KB라 256KiB 안이다. body 한도보다 sample 한도가 먼저 걸린다(integration 검사가 `body_size_limit ≥ 200B × sample_limit`을 확인한다).
@@ -45,7 +45,7 @@ Cloud Explore에서 `up{job=~"filmott-process|filmott-release|filmott-collector"
 
 ## 지표를 늘린 backend와 collector 설정의 적용 순서
 
-collector는 재생성하기 전까지 시작할 때 읽은 설정을 계속 쓴다. 접두사 허용 이전 설정은 `sample_limit = 16`이고, 새 지표가 든 backend는 요청이 없어도 약 240 sample(위 "예상 규모")을 낸다.
+collector는 재생성하기 전까지 시작할 때 읽은 설정을 계속 쓴다. 접두사 허용 이전 설정은 `sample_limit = 16`이고, 새 지표가 든 backend는 요청이 없어도 이 상한을 크게 넘는다(위 "예상 규모").
 
 - 순서: **수집 설정 커밋 배포 → 아래 collector 재생성·확인 → 지표를 늘린 backend 배포.** 새 설정은 옛 backend(메모리 지표 3개)와 호환되므로 먼저 적용해도 공백이 없다.
 - 순서를 지키지 못하면 새 backend가 active가 된 순간부터 collector를 재생성할 때까지 `filmott-process` scrape 전체가 실패한다. `up{job="filmott-process"}=0`이 되고 메모리 3종이 끊기며, `filmott-scrape-failed`(2분 뒤 warning)와 `filmott-telemetry-missing`(3분 뒤 critical) 알림이 울린다. release scrape는 영향이 없다. 재생성하면 다음 scrape(30초 안)부터 복구되며 그 사이 표본은 되살아나지 않는다.
@@ -74,7 +74,7 @@ docker compose --env-file .env -f docker-compose.prod.yml \
 | query | 기대 |
 | --- | --- |
 | `up{job=~"filmott-process\|filmott-release\|filmott-collector"}` | 세 job 모두 1 |
-| `count by (job) ({service="filmott"})` | `filmott-process`가 새 지표 배포 전 6(메모리 3·`up`·scrape 사용량 2). 배포 후에는 위 "예상 규모"(약 240)에 가깝고, label series를 시작 때 만들어 두므로 요청이 쌓여도 늘지 않는다 |
+| `count by (job) ({service="filmott"})` | `filmott-process`가 새 지표 배포 전 6(메모리 3·`up`·scrape 사용량 2). 배포 후에는 위 "예상 규모"와 같고, label series를 시작 때 만들어 두므로 요청이 쌓여도 늘지 않는다 |
 | `scrape_samples_scraped{job="filmott-process"} / scrape_sample_limit{job="filmott-process"}` | 0.6 미만. `scrape_sample_limit`이 1000이면 새 설정이 적용된 것이다 |
 | `time() - prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="filmott-collector"}` | 60초 미만 |
 | `increase(prometheus_remote_storage_samples_failed_total{job="filmott-collector"}[10m])` | 0 |
@@ -104,6 +104,33 @@ node ops/monitoring/render.mjs --datasource 실제_DATASOURCE_UID --out /private
 - 기본artifact는알림을paused로만든다. 실제수집·수신contact point를확인한뒤`--enable-alerts`로생성하거나UI에서명시적으로활성화한다. 공개probe가준비되면`--with-synthetic`으로공개API규칙을추가한다.
 - heap>80% 10분warning,>90% 5분critical;active scrape실패2분warning;필수메모리/release값3분누락critical. 데이터가비면heap0/정상으로표시하지않고Grafana NoData와별도누락경고로구분한다. 데이터소스오류는Alerting이다. RSS절대경고는실제기준선확보후정한다.
 - 알림은초기이메일,필요시Discord채널Webhook을추가한다. contact point시험알림과실제규칙발화/복구수신은서로다른검증으로기록한다. 이레포에는수신주소/Webhook을포함하지않는다.
+
+## 재시작 관측
+
+`filmott_process_start_time_seconds`(label 없는 gauge)는 backend Node 프로세스가 시작된 Unix 시각(초)이다. 프로세스가 살아 있는 동안 바뀌지 않는다. scrape는 Nginx 9080이 가리키는 **active slot의 backend만** 보므로 값이 바뀌는 이유는 둘이다.
+
+- slot·sha가 그대로인데 바뀜: active backend 프로세스가 다시 시작됐다(crash·OOM·`docker restart`·컨테이너 재생성·host 재부팅). 직전 heap/RSS 추이로 메모리 문제인지 짐작할 수 있으나 이 값만으로 원인을 확정하지 않는다.
+- slot이 함께 바뀜: blue-green 전환(배포 또는 rollback)이다. 새 slot은 전환 전에 떠 있으므로 값은 전환 시각이 아니라 그 slot의 시작 시각이고, 이전 slot으로 돌아가면 값이 **작아질 수 있다**.
+
+```promql
+# 시작 시각이 바뀜(재시작 또는 slot 전환)
+changes(filmott_process_start_time_seconds{job="filmott-process"}[5m]) > 0
+# 같은 release 안에서 바뀜 = 재시작
+changes(filmott_process_start_time_seconds{job="filmott-process"}[5m] offset 1m) > 0
+  unless on() (count(count_over_time(filmott_active_release_info{job="filmott-release"}[7m])) > 1)
+# 현재 프로세스가 떠 있는 시간(초)
+time() - filmott_process_start_time_seconds{job="filmott-process"}
+```
+
+`count_over_time` 결과의 series 수는 구간 안에 나타난 slot·sha 조합 수라 1보다 크면 전환이 있었다. 두 지표는 별도 scrape라 전환을 최대 한 주기(30초) 어긋나게 볼 수 있다. 그래서 release 구간을 앞뒤로 1분씩 넓게 잡아, 어긋난 동안 배포를 재시작으로 잘못 읽지 않게 한다. 대신 재시작은 1분 늦게 보인다.
+
+이 query가 놓치거나 틀리는 경우:
+
+- inactive slot의 재시작은 보이지 않는다. 전환 전후 몇 분 안에 일어난 재시작은 전환으로 가려진다.
+- 30초 scrape 사이에 여러 번 재시작하면 한 번으로 센다. 뜨자마자 죽기를 되풀이해 scrape가 한 번도 성공하지 못하면 값이 아예 없으므로 `up{job="filmott-process"}=0`으로 본다.
+- 중단이 5분 가까이 또는 그 이상 이어지면 이전 값이 구간에서 빠져 `changes`가 0이다. 긴 중단 뒤에는 떠 있는 시간을 본다. 그래프의 step이 5분보다 크면 그 사이 변화도 빠진다.
+- release scrape가 전환 전후로 실패해 한쪽 slot·sha만 남으면 전환을 재시작으로 잘못 읽는다.
+- 전환 직후 배포 검증이 실패해 30초 안에 원래 slot으로 rollback하면, release scrape는 새 slot을 한 번도 보지 못하고 process scrape만 새 slot의 시작 시각을 볼 수 있다. 이때는 실패한 배포가 재시작으로 보이므로 배포 기록을 함께 확인한다.
 
 ## 공개 API probe
 

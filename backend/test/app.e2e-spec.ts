@@ -4,7 +4,10 @@ import { DataSource } from 'typeorm';
 import { AUTH_REFRESH_TOKEN_COOKIE } from '../src/auth/auth-cookie.util';
 import { resetIntegrationDatabase } from './integration/helpers/database';
 import { createE2eTestApp } from './integration/helpers/test-app';
-import { ProcessMetricsService } from '../src/monitoring/process-metrics.service';
+import {
+  ProcessMetricsService,
+  processStartTimeSeconds,
+} from '../src/monitoring/process-metrics.service';
 import { getHeapStatistics } from 'node:v8';
 import { METRIC_LABEL_VALUE_PATTERN } from '../src/monitoring/metric-labels';
 import {
@@ -111,6 +114,7 @@ describe('실제 AppModule HTTP e2e', () => {
       'filmott_node_heap_limit_bytes',
       'filmott_node_heap_used_bytes',
       'filmott_process_resident_memory_bytes',
+      'filmott_process_start_time_seconds',
     ]);
     // 재시작 뒤 첫 관측이 increase에서 빠지지 않도록 모든 stage·outcome series가 0으로 있어야 한다.
     expect(
@@ -153,6 +157,7 @@ describe('실제 AppModule HTTP e2e', () => {
       '# TYPE filmott_node_heap_limit_bytes gauge',
       '# TYPE filmott_node_heap_used_bytes gauge',
       '# TYPE filmott_process_resident_memory_bytes gauge',
+      '# TYPE filmott_process_start_time_seconds gauge',
     ]);
     // background 작업은 실행 전에도 작업마다 실행 중 수와 가능한 종료 상태가 모두 있어야 한다.
     expect(
@@ -222,6 +227,18 @@ describe('실제 AppModule HTTP e2e', () => {
     expect(
       Number(values.filmott_process_resident_memory_bytes),
     ).toBeGreaterThan(0);
+    // 재시작 관측용 시작 시각은 label 없이 이 프로세스의 시작 시각(초) 하나만 낸다.
+    expect(
+      Object.keys(values).filter((key) =>
+        key.startsWith('filmott_process_start_time_seconds'),
+      ),
+    ).toEqual(['filmott_process_start_time_seconds']);
+    expect(Number(values.filmott_process_start_time_seconds)).toBe(
+      processStartTimeSeconds(),
+    );
+    expect(
+      Number(values.filmott_process_start_time_seconds),
+    ).toBeLessThanOrEqual(Date.now() / 1000);
     expect(response.text).not.toContain('private-');
     await request(app.getHttpServer()).get('/metrics').expect(404);
   });
