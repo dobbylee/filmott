@@ -33,3 +33,11 @@ test('문서 누락과 닫히지 않은 fence를 성공으로 처리하지 않�
   assert.ok(errors.some((error) => error.includes('code fence')));
   assert.ok(errors.some((error) => error.includes('문서를 읽을 수 없습니다')));
 });
+
+test('항상 읽는 문서가 크기 상한을 넘으면 실패한다', async (t) => {
+  const root = await fixture(t, '가'.repeat(10));
+  assert.deepEqual(await checkDocuments(root, ['guide.md'], { 'guide.md': 30 }), []);
+  const errors = await checkDocuments(root, ['guide.md'], { 'guide.md': 29 });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /30 bytes로 상한 29 bytes/);
+});

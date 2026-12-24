@@ -84,9 +84,10 @@ dist-ssr
 *.sw?
 .locofy
 
-# Claude Code agent settings
-.claude/
-AGENTS.md
+# Claude Code: 공유 설정만 추적
+.claude/*
+!.claude/agents/
+!.claude/settings.json
 CLAUDE.md
 
 # Frontend
