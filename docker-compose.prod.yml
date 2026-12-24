@@ -59,7 +59,8 @@ x-backend-environment: &backend-environment
 
 services:
   nginx:
-    image: nginx:alpine
+    # 보안 업데이트가 조용히 밀리지 않도록 버전을 고정한다. 바꾼 뒤 서버에서 nginx만 다시 만든다.
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     ports:
       - '80:80'
       - '443:443'

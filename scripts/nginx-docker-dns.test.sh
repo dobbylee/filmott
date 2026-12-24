@@ -37,6 +37,9 @@ openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 \
   -keyout "$test_root/certs/live/filmott.kr/privkey.pem" \
   -out "$test_root/certs/live/filmott.kr/fullchain.pem" > /dev/null 2>&1
 
+# 운영과 같은 이미지로 검사한다.
+nginx_image="$(sed -n 's/^ *image: \(nginx:.*\)$/\1/p' "$repo_root/docker-compose.prod.yml")"
+[ -n "$nginx_image" ]
 # 운영 설정 자체를 검증한다. 변이 실행만 명시 override로 지원한다.
 proxy_config="${FILMOTT_NGINX_CONFIG_UNDER_TEST:-$repo_root/nginx/nginx.conf}"
 # 이전 설정의 single-file mount를 유지한 채 Git checkout까지 실행한다.
@@ -98,7 +101,7 @@ proxy="$(docker create --name "$test_id-proxy" --network "$network" \
   -v "$FILMOTT_REPO_ROOT/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
   -v "$FILMOTT_REPO_ROOT/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro" \
   -v "$test_root/runtime:/etc/nginx/runtime:ro" \
-  -v "$test_root/certs:/etc/letsencrypt:ro" nginx:alpine)"
+  -v "$test_root/certs:/etc/letsencrypt:ro" "$nginx_image")"
 containers+=("$proxy")
 docker start "$proxy" > /dev/null
 docker exec "$proxy" nginx -t

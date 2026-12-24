@@ -163,7 +163,7 @@ jobs:
             -v "$PWD/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro" \
             -v "$runtime_dir:/etc/nginx/runtime:ro" \
             -v "$RUNNER_TEMP/filmott-nginx-certs:/etc/letsencrypt:ro" \
-            nginx:alpine nginx -t
+            "$(sed -n 's/^ *image: \(nginx:.*\)$/\1/p' docker-compose.prod.yml)" nginx -t
           bash scripts/nginx-docker-dns.test.sh
       - name: Validate monitoring transport and alert rules
         run: |

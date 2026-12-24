@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         green = start('backend-green','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=green'],['node','/fixture/server.cjs'])
         gateway = start('gateway','node:24-alpine',mount(root/'fixture','/fixture')+['-e','FIXTURE_ROLE=gateway','-p','127.0.0.1::8080'],['node','/fixture/server.cjs'])
         fixture_containers.extend([(blue,3001),(green,3001),(gateway,8080)])
-        nginx = start('nginx','nginx:alpine',mount(ROOT/'nginx/nginx.conf','/etc/nginx/conf.d/default.conf')+
+        nginx = start('nginx',cfg['services']['nginx']['image'],mount(ROOT/'nginx/nginx.conf','/etc/nginx/conf.d/default.conf')+
                       mount(ROOT/'nginx/security-headers.conf','/etc/nginx/security-headers.conf')+mount(root/'runtime','/etc/nginx/runtime')+mount(root/'certs','/etc/letsencrypt'))
         command('docker','exec',nginx,'nginx','-t')
         alloy = start('alloy',ALLOY,
