@@ -223,3 +223,22 @@ output="$(request 'https://filmott.kr/_next/static/new.js?v=2')"
 [[ "$output" == *'200 OK'* && "$output" == *'"identity":"blue-second"'* && "$output" == *'"port":3000'* &&
    "$output" == *'"url":"/_next/static/new.js?v=2"'* ]]
 printf '운영 Nginx 구/신 형식·rollback·API/SSE·frontend 새IP 검증 통과: %s -> %s\n' "$first_ip" "$second_ip"
+
+# 방문자 IP: Cloudflare 밖에서 온 헤더는 무시하고, 신뢰 대역에서 온 경우에만 사용한다.
+expect_client_ip() {
+  local expected="$1" output=''
+  for attempt in $(seq 1 10); do
+    output="$(request -H 'CF-Connecting-IP: 203.0.113.9' -H 'X-Forwarded-For: 198.51.100.1' https://filmott.kr/api/)" || true
+    if [[ "$output" == *"\"realIp\":\"$expected\""* &&
+          "$output" == *"\"forwardedFor\":\"198.51.100.1, $expected\""* ]]; then return 0; fi
+    sleep 1
+  done
+  printf '방문자 IP 전달 실패: 기대 %s\n%s\n' "$expected" "$output" >&2
+  return 1
+}
+expect_client_ip 127.0.0.1
+printf 'set_real_ip_from 127.0.0.1;\n' >> "$FILMOTT_UPSTREAM_FILE"
+docker exec "$proxy" nginx -t
+docker exec "$proxy" nginx -s reload
+expect_client_ip 203.0.113.9
+echo '방문자 IP 신뢰 경계 검증 통과'

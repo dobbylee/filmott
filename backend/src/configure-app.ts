@@ -5,10 +5,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 
 export function configureApp(app: INestApplication): void {
   const configService = app.get(ConfigService);
+
+  // Nginx 한 단계만 신뢰해 요청 제한이 방문자 IP별로 동작하게 한다.
+  (app as NestExpressApplication).set('trust proxy', 1);
 
   app.use(cookieParser());
   app.setGlobalPrefix('api');

@@ -581,6 +581,23 @@ describe('채팅 실제 SDK·업무·HTTP SSE 계약', () => {
     expect(calls).toHaveLength(15);
   });
 
+  it('익명 제한은 Nginx가 전달한 방문자 IP별로 적용하고 위조한 앞쪽 값은 무시해야 한다', async () => {
+    const send = (forwardedFor: string) =>
+      request(harness.app.getHttpServer())
+        .post('/api/chat/messages')
+        .set('X-Forwarded-For', forwardedFor)
+        .send({ content: '안녕' });
+    for (let index = 0; index < 5; index++)
+      await send(`198.51.100.${index}, 203.0.113.1`).expect(201);
+    await send('198.51.100.99, 203.0.113.1').expect(429);
+    await send('203.0.113.2').expect(201);
+    for (let index = 0; index < 5; index++)
+      await send(`2001:db8:0:1::${index + 1}`).expect(201);
+    await send('2001:db8:0:1:ffff::1').expect(429);
+    await send('2001:db8:0:2::1').expect(201);
+    expect(calls).toHaveLength(12);
+  });
+
   it('실제 개인화 조회는 로그인 7개와 익명 0개이며 OTT와 선호 결과를 유지해야 한다', async () => {
     const user = await fixtures.user({ subscribedOtts: ['netflix'] });
     const favorite = await fixtures.content({ title: '개인화 선호작' });

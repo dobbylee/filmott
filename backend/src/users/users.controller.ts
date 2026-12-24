@@ -17,7 +17,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ThrottlerGuard, Throttle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateOttsDto } from './dto/update-otts.dto';
@@ -36,7 +37,7 @@ export class UsersController {
 
   // 닉네임 중복 체크 (인증 없이 접근 가능 -> rate limit 강화)
   @Get('check-nickname/:nickname')
-  @UseGuards(ThrottlerGuard)
+  @UseGuards(ClientIpThrottlerGuard)
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   async checkNickname(@Param('nickname') nickname: string) {
     const available = await this.usersService.isNicknameAvailable(nickname);
@@ -145,7 +146,7 @@ export class UsersController {
   // 공개 프로필 조회 (인증 불필요)
   // 주의: :id 와일드카드이므로 고정 경로(me, admin, check-nickname) 아래에 배치
   @Get(':id/profile')
-  @UseGuards(ThrottlerGuard)
+  @UseGuards(ClientIpThrottlerGuard)
   async getPublicProfile(@Param('id', ParseIntPipe) id: number) {
     return this.usersService.getPublicProfile(id);
   }

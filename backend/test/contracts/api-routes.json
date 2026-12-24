@@ -38,37 +38,37 @@
   {
     "method": "GET",
     "path": "/api/auth/google",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "GET",
     "path": "/api/auth/google/callback",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "GET",
     "path": "/api/auth/kakao",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "GET",
     "path": "/api/auth/kakao/callback",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "GET",
     "path": "/api/auth/naver",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "GET",
     "path": "/api/auth/naver/callback",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
@@ -176,13 +176,13 @@
   {
     "method": "GET",
     "path": "/api/reviews/user/:userId",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "GET",
     "path": "/api/users/:id/profile",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
@@ -194,7 +194,7 @@
   {
     "method": "GET",
     "path": "/api/users/check-nickname/:nickname",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
@@ -284,25 +284,25 @@
   {
     "method": "POST",
     "path": "/api/auth/login",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "POST",
     "path": "/api/auth/logout",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "POST",
     "path": "/api/auth/refresh",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {
     "method": "POST",
     "path": "/api/auth/social/complete-signup",
-    "guards": ["ThrottlerGuard"],
+    "guards": ["ClientIpThrottlerGuard"],
     "roles": []
   },
   {

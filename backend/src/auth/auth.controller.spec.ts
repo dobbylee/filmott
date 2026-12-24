@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import {
   UnauthorizedException,
   BadRequestException,
@@ -976,7 +977,7 @@ describe('AuthController', () => {
     it('컨트롤러 레벨에 ThrottlerGuard가 적용되어 있어야 한다', () => {
       const guards = Reflect.getMetadata('__guards__', AuthController);
       expect(guards).toBeDefined();
-      expect(guards).toContainEqual(ThrottlerGuard);
+      expect(guards).toContainEqual(ClientIpThrottlerGuard);
     });
 
     it('login 메서드에 Throttle 데코레이터가 있어야 한다', () => {

@@ -15,7 +15,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import * as Sentry from '@sentry/nestjs';
-import { ThrottlerGuard, Throttle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { randomBytes } from 'crypto';
@@ -62,7 +63,7 @@ type AuthFailureReason =
   | 'suspended';
 
 @Controller('auth')
-@UseGuards(ThrottlerGuard)
+@UseGuards(ClientIpThrottlerGuard)
 export class AuthController {
   private readonly logger = new Logger(AuthController.name);
   private readonly frontendUrl: string;

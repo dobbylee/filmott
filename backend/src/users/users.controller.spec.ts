@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -66,7 +67,7 @@ describe('UsersController', () => {
         UsersController.prototype.checkNickname,
       );
       expect(guards).toBeDefined();
-      expect(guards).toContainEqual(ThrottlerGuard);
+      expect(guards).toContainEqual(ClientIpThrottlerGuard);
     });
   });
 
@@ -318,7 +319,7 @@ describe('UsersController', () => {
         UsersController.prototype.getPublicProfile,
       );
       expect(guards).toBeDefined();
-      expect(guards).toContainEqual(ThrottlerGuard);
+      expect(guards).toContainEqual(ClientIpThrottlerGuard);
     });
   });
 });

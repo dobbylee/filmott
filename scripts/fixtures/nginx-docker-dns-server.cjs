@@ -20,6 +20,8 @@ for (const port of [3000, 3001]) {
         host: request.headers.host,
         cookie: request.headers.cookie,
         authorization: request.headers.authorization,
+        realIp: request.headers['x-real-ip'],
+        forwardedFor: request.headers['x-forwarded-for'],
         body: Buffer.concat(chunks).toString(),
       });
       if (request.url.startsWith('/api/chat/')) {

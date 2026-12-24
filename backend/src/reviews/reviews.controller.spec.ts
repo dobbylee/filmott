@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
 import { ReviewCommentsService } from './review-comments.service';
@@ -257,7 +258,7 @@ describe('ReviewsController', () => {
         ReviewsController.prototype.findByUser,
       );
       expect(guards).toBeDefined();
-      expect(guards).toContainEqual(ThrottlerGuard);
+      expect(guards).toContainEqual(ClientIpThrottlerGuard);
     });
   });
 

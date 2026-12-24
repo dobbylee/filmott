@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ThrottlerGuard, ThrottlerRequest } from '@nestjs/throttler';
+import { getClientIpKey } from '../common/client-ip-throttler.guard';
 
 const ANONYMOUS_LIMIT = 5;
 
@@ -17,7 +18,7 @@ export class ChatThrottlerGuard extends ThrottlerGuard {
     if (req.user?.id) {
       return Promise.resolve(`user-${req.user.id}`);
     }
-    return Promise.resolve(`ip-${req.ip ?? 'unknown'}`);
+    return Promise.resolve(`ip-${getClientIpKey(req.ip)}`);
   }
 
   protected handleRequest(requestProps: ThrottlerRequest): Promise<boolean> {
