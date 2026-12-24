@@ -13,19 +13,9 @@ const nextConfig: NextConfig = {
   experimental: {
     isrFlushToDisk: false,
   },
-  images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'image.tmdb.org',
-        pathname: '/t/p/**',
-      },
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-    ],
-  },
+  // 포스터는 TMDB CDN, 프로필은 업로드할 때 이미 크기를 줄인다.
+  // /_next/image를 닫아 외부 이미지를 서버가 대신 받아 처리하지 않게 한다.
+  images: { unoptimized: true },
 };
 
 export default withSentryConfig(nextConfig, {
