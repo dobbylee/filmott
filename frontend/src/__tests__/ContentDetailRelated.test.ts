@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RelatedContent } from '@/types/content';
 
-vi.mock('@/lib/fetcher', () => ({
+vi.mock('@/lib/fetcher', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/fetcher')>()),
   fetchApi: vi.fn(),
-  isApiError: vi.fn(),
 }));
 
 import { fetchApi } from '@/lib/fetcher';

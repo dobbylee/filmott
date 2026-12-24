@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import TmdbImage from '@/components/common/TmdbImage';
 import { Calendar, User } from 'lucide-react';
-import { fetchApi, isApiError } from '@/lib/fetcher';
+import { fetchApi, isInvalidOrMissingResource } from '@/lib/fetcher';
 import FilmographyGrid from '@/components/content/FilmographyGrid';
 import {
   TMDB_IMAGE_BASE,
@@ -166,7 +166,7 @@ export default async function PersonPage({ params }: PersonPageProps) {
       ),
     ]);
   } catch (error) {
-    if (isApiError(error) && error.status === 404) {
+    if (isInvalidOrMissingResource(error)) {
       notFound();
     }
 

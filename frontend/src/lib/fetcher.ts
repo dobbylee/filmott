@@ -15,6 +15,11 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/** 상세 조회에서 400은 잘못된 type/ID 주소다. 없는 주소와 같게 404로 처리한다. */
+export function isInvalidOrMissingResource(error: unknown): boolean {
+  return isApiError(error) && (error.status === 400 || error.status === 404);
+}
+
 function hasMessage(value: unknown): value is { message: string } {
   return (
     typeof value === 'object' &&
