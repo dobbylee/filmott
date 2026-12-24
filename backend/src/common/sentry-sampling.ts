@@ -8,6 +8,9 @@ const UNSAMPLED_PATHS = [
   /^\/api\/internal(?:\/|$)/,
   /^\/api\/contents\/(?:movie|tv|person)\//,
   /^\/api\/contents\/sitemap(?:\/|$)/,
+  // 작품 페이지 SSR이 함께 호출하는 통계와, 첫 로드의 /users/me가 401이면 호출하는 세션 갱신이다.
+  /^\/api\/reviews\/\d+\/stats$/,
+  /^\/api\/auth\/refresh$/,
 ];
 
 // 응답 시간과 실패 원인을 추적할 표본을 남긴다. 제한에 걸린 429는 instrument.ts에서 버린다.

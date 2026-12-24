@@ -16,6 +16,8 @@ describe('sampleSentryTrace', () => {
     '/api/contents/tv/1/related?limit=6',
     '/api/contents/person/1/credits',
     '/api/contents/sitemap',
+    '/api/reviews/1/stats',
+    '/api/auth/refresh',
   ])('크롤러와 상태 확인 경로 %s는 부모가 표본이어도 제외해야 한다', (path) => {
     expect(sample(path, 1)).toBe(0);
   });
@@ -31,6 +33,7 @@ describe('sampleSentryTrace', () => {
     '/api/contents/search?q=/api/chat/',
     '/api/contents/discover',
     '/api/rankings',
+    '/api/reviews?contentId=1',
   ])('일반 경로 %s는 부모 결정을 따르고 없으면 1%%를 사용해야 한다', (path) => {
     expect(sample(path)).toBe(0.01);
     expect(sample(path, 1)).toBe(1);
