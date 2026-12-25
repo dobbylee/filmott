@@ -258,4 +258,73 @@ describeWithDb('contents indexability integration', () => {
       [...providerHighIds].filter((tmdbId) => providerMidIds.has(tmdbId)),
     ).toEqual([]);
   });
+
+  describe('getProviderContents', () => {
+    const NETFLIX = 8;
+    const watchProviders = (
+      kind: 'flatrate' | 'rent',
+      ...providerIds: number[]
+    ) => ({
+      [kind]: providerIds.map((provider_id) => ({
+        provider_id,
+        provider_name: `provider ${provider_id}`,
+        logo_path: '/logo.png',
+      })),
+    });
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+    it('구독으로 제공되는 색인 가능한 작품만 평가 수 순서로 돌려줘야 한다', async () => {
+      const fixtures = createIntegrationFixtures(dataSource);
+      const common = {
+        posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+        releaseDate: new Date('2010-01-01T00:00:00.000Z'),
+        watchProviders: watchProviders('flatrate', 97, NETFLIX),
+      };
+      await fixtures.content({ ...common, tmdbId: 1, voteCount: 10 });
+      await fixtures.content({ ...common, tmdbId: 2, voteCount: 9000 });
+      await fixtures.content({
+        ...common,
+        tmdbId: 3,
+        voteCount: 500,
+        releaseDate: daysAgo(30),
+      });
+      // 아래 작품은 각각 한 조건씩 어긋난다.
+      const excluded = [
+        { watchProviders: watchProviders('rent', NETFLIX) },
+        { watchProviders: watchProviders('flatrate', 97) },
+        { contentType: 'tv' },
+        { adult: true },
+        { overview: ' ' },
+        { posterUrl: undefined },
+        { releaseDate: daysAgo(-30) },
+        { updatedAt: daysAgo(31) },
+      ];
+      for (const [index, override] of excluded.entries()) {
+        await fixtures.content({
+          ...common,
+          tmdbId: 100 + index,
+          voteCount: 99_999,
+          ...override,
+        });
+      }
+
+      const result = await indexingService.getProviderContents(
+        NETFLIX,
+        'movie',
+      );
+
+      expect(result.popular.map(({ tmdbId }) => tmdbId)).toEqual([2, 3, 1]);
+      expect(result.recent.map(({ tmdbId }) => tmdbId)).toEqual([3]);
+      expect(result.popular[0]).toEqual({
+        tmdbId: 2,
+        contentType: 'movie',
+        title: expect.any(String) as string,
+        posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+        releaseDate: '2010-01-01',
+        voteAverage: 8.1,
+        genreIds: [18],
+      });
+    });
+  });
 });

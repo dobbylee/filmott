@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { OTT_HUB_PATHS } from '@/lib/ott-hubs';
 import { SERVER_API_BASE, withServerTimeout } from '@/lib/server-api';
 
 const SITE_URL = 'https://filmott.kr';
@@ -34,6 +35,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'yearly',
       priority: 0.2,
     },
+    ...OTT_HUB_PATHS.map((path) => ({
+      url: `${SITE_URL}${path}`,
+      changeFrequency: 'daily' as const,
+      priority: 0.8,
+    })),
   ];
 
   let contentPages: MetadataRoute.Sitemap = [];

@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import type { JsonBodyType } from 'msw';
 import sitemap from '@/app/sitemap';
+import { OTT_HUB_PATHS } from '@/lib/ott-hubs';
 import { apiUrl } from '@/test/msw/handlers';
 import { server } from '@/test/msw/server';
+
+const STATIC_PAGE_COUNT = 4 + OTT_HUB_PATHS.length;
 
 describe('sitemap', () => {
   function respondWith(body: JsonBodyType, status = 200): void {
@@ -14,7 +17,7 @@ describe('sitemap', () => {
     );
   }
 
-  it('정적 페이지 4개를 항상 포함해야 한다', async () => {
+  it('정적 페이지와 OTT 모음 페이지를 항상 포함해야 한다', async () => {
     respondWith([]);
 
     const result = await sitemap();
@@ -24,6 +27,9 @@ describe('sitemap', () => {
     expect(urls).toContain('https://filmott.kr/discover');
     expect(urls).toContain('https://filmott.kr/privacy');
     expect(urls).toContain('https://filmott.kr/terms');
+    expect(urls).toContain('https://filmott.kr/ott/netflix/movie');
+    expect(urls).toContain('https://filmott.kr/ott/disney-plus/tv');
+    expect(result).toHaveLength(14);
   });
 
   it('메인 페이지의 priority가 1.0이어야 한다', async () => {
@@ -42,8 +48,8 @@ describe('sitemap', () => {
     const first = await sitemap();
     const second = await sitemap();
 
-    const firstStatic = first.slice(0, 4);
-    const secondStatic = second.slice(0, 4);
+    const firstStatic = first.slice(0, STATIC_PAGE_COUNT);
+    const secondStatic = second.slice(0, STATIC_PAGE_COUNT);
     expect(firstStatic).toEqual(secondStatic);
     expect(firstStatic.every((entry) => entry.lastModified == null)).toBe(true);
   });
@@ -60,10 +66,10 @@ describe('sitemap', () => {
     const urls = result.map((entry) => entry.url);
     expect(urls).toContain('https://filmott.kr/contents/movie/123');
     expect(urls).toContain('https://filmott.kr/contents/tv/456');
-    expect(result.length).toBe(6); // 4 static + 2 dynamic
+    expect(result.length).toBe(STATIC_PAGE_COUNT + 2);
   });
 
-  it('백엔드의 10,000개 작품 순서를 보존해 총 10,004개 URL을 반환해야 한다', async () => {
+  it('백엔드의 10,000개 작품 순서를 보존해 정적 페이지 뒤에 모두 반환해야 한다', async () => {
     const mockContents = Array.from({ length: 10000 }, (_, index) => ({
       tmdbId: 100000 + index,
       contentType: index % 2 === 0 ? 'movie' : 'tv',
@@ -73,8 +79,8 @@ describe('sitemap', () => {
 
     const result = await sitemap();
 
-    expect(result).toHaveLength(10004);
-    expect(result[4]?.url).toBe('https://filmott.kr/contents/movie/100000');
+    expect(result).toHaveLength(STATIC_PAGE_COUNT + 10_000);
+    expect(result[STATIC_PAGE_COUNT]?.url).toBe('https://filmott.kr/contents/movie/100000');
     expect(result.at(-1)?.url).toBe(
       'https://filmott.kr/contents/tv/109999',
     );
@@ -113,7 +119,7 @@ describe('sitemap', () => {
 
     const result = await sitemap();
 
-    expect(result.length).toBe(4);
+    expect(result.length).toBe(STATIC_PAGE_COUNT);
     const urls = result.map((entry) => entry.url);
     expect(urls).toContain('https://filmott.kr');
     expect(urls).toContain('https://filmott.kr/discover');
@@ -124,6 +130,6 @@ describe('sitemap', () => {
 
     const result = await sitemap();
 
-    expect(result.length).toBe(4);
+    expect(result.length).toBe(STATIC_PAGE_COUNT);
   });
 });

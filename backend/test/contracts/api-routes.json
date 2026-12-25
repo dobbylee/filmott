@@ -109,6 +109,12 @@
   },
   {
     "method": "GET",
+    "path": "/api/contents/providers/:providerId/:type",
+    "guards": [],
+    "roles": []
+  },
+  {
+    "method": "GET",
     "path": "/api/contents/search",
     "guards": [],
     "roles": []

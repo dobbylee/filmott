@@ -128,6 +128,28 @@ const server = createServer((request, response) => {
 
   if (
     request.method === 'GET' &&
+    url.pathname === '/api/contents/providers/netflix/movie'
+  ) {
+    const item = (tmdbId, title) => ({
+      tmdbId,
+      contentType: 'movie',
+      title,
+      posterUrl: 'https://image.tmdb.org/t/p/w500/fixture.jpg',
+      releaseDate: '2026-05-01',
+      voteAverage: 8.4,
+      genreIds: [18],
+    });
+    sendJson(response, 200, {
+      recent: [item(496243, 'Fixture 영화')],
+      popular: Array.from({ length: 40 }, (_, index) =>
+        item(700000 + index, `Fixture 인기작 ${index + 1}`),
+      ),
+    });
+    return;
+  }
+
+  if (
+    request.method === 'GET' &&
     url.pathname === '/api/contents/movie/496243'
   ) {
     sendJson(response, 200, content);

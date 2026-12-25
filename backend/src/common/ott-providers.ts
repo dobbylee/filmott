@@ -57,6 +57,14 @@ export const OTT_PROVIDERS: OttProvider[] = [
   },
 ];
 
+/**
+ * 모음 페이지가 있는 OTT. frontend/src/lib/ott-hubs.ts와 같아야 한다.
+ * 작품이 적은 OTT는 목록 query가 contents 전체를 읽어 느리므로(110만 행에서 약 2초) 공개하지 않는다.
+ */
+export const OTT_HUB_PROVIDERS = OTT_PROVIDERS.filter(({ id }) =>
+  ['netflix', 'tving', 'watcha', 'wavve', 'disney_plus'].includes(id),
+);
+
 export const VALID_OTT_IDS = OTT_PROVIDERS.map((p) => p.id);
 
 export const DISCOVER_TMDB_PROVIDER_IDS = OTT_PROVIDERS.map(

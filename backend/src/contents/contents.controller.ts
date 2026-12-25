@@ -15,6 +15,7 @@ import {
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
+import { OTT_HUB_PROVIDERS } from '../common/ott-providers';
 import { isGoogleSitemapCohort } from './services/content-indexing.service';
 import { SearchContentsDto } from './dto/search-contents.dto';
 import { DiscoverContentsDto } from './dto/discover-contents.dto';
@@ -79,6 +80,21 @@ export class ContentsController {
     }
 
     return this.indexingService.getGoogleSitemapContents(cohort);
+  }
+
+  @Get('providers/:providerId/:type')
+  async getProviderContents(
+    @Param('providerId') providerId: string,
+    @Param('type') type: string,
+  ) {
+    const provider = OTT_HUB_PROVIDERS.find(({ id }) => id === providerId);
+    if (!provider || (type !== 'movie' && type !== 'tv')) {
+      throw new BadRequestException('지원하지 않는 OTT 또는 type입니다.');
+    }
+    return this.indexingService.getProviderContents(
+      provider.tmdbProviderId,
+      type,
+    );
   }
 
   @Patch('adult')

@@ -5,6 +5,11 @@ import { Content } from '../content.entity';
 import { buildSearchIndexableContentSql } from '../search-indexable-content';
 
 const SITEMAP_CONTENT_LIMIT = 10_000;
+const PROVIDER_POPULAR_LIMIT = 60;
+const PROVIDER_RECENT_LIMIT = 20;
+const PROVIDER_RECENT_DAYS = 365;
+// 제공 정보가 오래된 작품은 "구독으로 볼 수 있다"고 소개하지 않는다.
+const PROVIDER_MAX_AGE_DAYS = 30;
 const GOOGLE_PROVIDER_HIGH_MIN_VOTE_COUNT = 2_000;
 const GOOGLE_PROVIDER_MID_MIN_VOTE_COUNT = 1_000;
 
@@ -26,6 +31,16 @@ interface SitemapContentRow {
   tmdbId: number | string;
   contentType: string;
   lastModified: Date | string;
+}
+
+export interface ProviderContent {
+  tmdbId: number;
+  contentType: string;
+  title: string;
+  posterUrl: string;
+  releaseDate: string;
+  voteAverage: number;
+  genreIds: number[];
 }
 
 interface SearchIndexableContentRow {
@@ -121,6 +136,75 @@ export class ContentIndexingService {
       contentType: r.contentType,
       lastModified: new Date(r.lastModified),
     }));
+  }
+
+  /**
+   * OTT 모음 페이지용: 그 OTT에서 구독으로 제공되는 색인 가능한 작품.
+   * recent는 최근 1년 개봉·공개작, popular은 전체 기간이며 둘 다 TMDB 평가 수가 많은 순서다.
+   */
+  async getProviderContents(
+    tmdbProviderId: number,
+    contentType: 'movie' | 'tv',
+  ): Promise<{ recent: ProviderContent[]; popular: ProviderContent[] }> {
+    const find = async (
+      limit: number,
+      recentOnly: boolean,
+    ): Promise<ProviderContent[]> => {
+      const { predicate, minVoteCount } = buildSearchIndexableContentSql({
+        contentAlias: 'c',
+        minVoteCountPlaceholder: ':minVoteCount',
+        signalSource: { kind: 'exists' },
+      });
+      const query = this.contentRepo
+        .createQueryBuilder('c')
+        .select([
+          'c.id',
+          'c.tmdbId',
+          'c.contentType',
+          'c.title',
+          'c.posterUrl',
+          'c.releaseDate',
+          'c.voteAverage',
+          'c.genres',
+        ])
+        .where(predicate, { minVoteCount })
+        .andWhere('c.contentType = :contentType', { contentType })
+        .andWhere(
+          "c.watch_providers -> 'flatrate' @> CAST(:provider AS jsonb)",
+          { provider: JSON.stringify([{ provider_id: tmdbProviderId }]) },
+        )
+        .andWhere('c.updated_at > NOW() - make_interval(days => :maxAgeDays)', {
+          maxAgeDays: PROVIDER_MAX_AGE_DAYS,
+        })
+        .andWhere('c.release_date <= CURRENT_DATE');
+      if (recentOnly) {
+        query.andWhere(
+          'c.release_date > CURRENT_DATE - CAST(:recentDays AS int)',
+          { recentDays: PROVIDER_RECENT_DAYS },
+        );
+      }
+      const contents = await query
+        .orderBy('c.voteCount', 'DESC')
+        .addOrderBy('c.id', 'DESC')
+        .limit(limit)
+        .getMany();
+
+      return contents.map((content) => ({
+        tmdbId: content.tmdbId,
+        contentType: content.contentType,
+        title: content.title,
+        posterUrl: content.posterUrl ?? '',
+        // date 컬럼은 실제로 'YYYY-MM-DD' 문자열로 온다.
+        releaseDate: String(content.releaseDate),
+        voteAverage: Number(content.voteAverage ?? 0),
+        genreIds: content.genres.map((genre) => genre.id),
+      }));
+    };
+
+    // 공개 API라 요청 하나가 DB 연결을 둘씩 쓰지 않도록 차례로 읽는다.
+    const recent = await find(PROVIDER_RECENT_LIMIT, true);
+    const popular = await find(PROVIDER_POPULAR_LIMIT, false);
+    return { recent, popular };
   }
 
   /**

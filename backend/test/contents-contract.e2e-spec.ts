@@ -545,6 +545,35 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
       .expect(400);
   });
 
+  it('OTT 모음은 실제 경로에서 작품을 돌려주고 지원하지 않는 값은 거부해야 한다', async () => {
+    const provider = {
+      provider_id: 8,
+      provider_name: 'Netflix',
+      logo_path: '',
+    };
+    await fixtures.content({
+      tmdbId: 101,
+      contentType: 'tv',
+      posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+      watchProviders: { flatrate: [provider] },
+    });
+    const get = (path: string) =>
+      request(harness.app.getHttpServer()).get(
+        `/api/contents/providers/${path}`,
+      );
+
+    const { body } = await get('netflix/tv').expect(200);
+    expect(body.popular).toEqual([
+      expect.objectContaining({ tmdbId: 101, contentType: 'tv' }),
+    ]);
+    await get('netflix/movie').expect(200, { recent: [], popular: [] });
+    await get('unknown/movie').expect(400);
+    // 모음 페이지가 없는 OTT는 전체를 읽는 느린 조회가 되므로 받지 않는다.
+    await get('coupang_play/movie').expect(400);
+    await get('netflix/person').expect(400);
+    expect(harness.httpCalls).toEqual([]);
+  });
+
   it('성인 관리 API는 권한·저장·차단 cache 무효화·revalidation을 보존해야 한다', async () => {
     const content = await fixtures.content({ tmdbId: 101, adult: false });
     const body = { tmdbId: 101, contentType: 'movie', adult: true };

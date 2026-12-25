@@ -6,9 +6,10 @@ import { Star } from 'lucide-react';
 
 interface ContentCardProps {
   item: TmdbSearchItem;
+  prefetch?: false;
 }
 
-export default function ContentCard({ item }: ContentCardProps) {
+export default function ContentCard({ item, prefetch }: ContentCardProps) {
   const title = item.title ?? item.name ?? '제목 없음';
   const releaseDate = item.release_date ?? item.first_air_date;
   const year = releaseDate ? new Date(releaseDate).getFullYear() : null;
@@ -22,6 +23,7 @@ export default function ContentCard({ item }: ContentCardProps) {
   return (
     <Link
       href={`/contents/${type}/${item.id}`}
+      prefetch={prefetch}
       className="group block relative w-full hover:-translate-y-2 transition-all duration-300"
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl bg-white/5 border border-white/5 shadow-lg">
