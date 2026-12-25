@@ -152,6 +152,17 @@ export class ContentCatalogService {
     type: 'movie' | 'tv',
     rememberMissing: boolean,
   ) {
+    return this.toDetailResponse(
+      await this.refetchByTmdbId(tmdbId, type, rememberMissing),
+    );
+  }
+
+  /** 저장된 값이 있어도 TMDB에서 새로 받아 저장한다. */
+  async refetchByTmdbId(
+    tmdbId: number,
+    type: 'movie' | 'tv',
+    rememberMissing = false,
+  ): Promise<Content> {
     let tmdbData: TmdbItem;
     try {
       tmdbData = await this.tmdbService.getDetails(tmdbId, type);
@@ -175,15 +186,10 @@ export class ContentCatalogService {
       );
     }
 
-    const watchProviders = tmdbData['watch/providers']?.results?.KR ?? null;
-    const credits = tmdbData.credits?.cast?.slice(0, 20) ?? [];
-
     const content = await this.upsertFromTmdb(tmdbData, type);
-    content.watchProviders = watchProviders;
-    content.credits = credits;
-    await this.contentRepo.save(content);
-
-    return this.toDetailResponse(content, watchProviders, credits);
+    content.watchProviders = tmdbData['watch/providers']?.results?.KR ?? null;
+    content.credits = tmdbData.credits?.cast?.slice(0, 20) ?? [];
+    return this.contentRepo.save(content);
   }
 
   private async toDetailResponse(

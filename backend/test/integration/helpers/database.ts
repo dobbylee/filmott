@@ -5,6 +5,7 @@ import { User } from '../../../src/users/user.entity';
 import { RefreshToken } from '../../../src/auth/entities/refresh-token.entity';
 import { Content } from '../../../src/contents/content.entity';
 import { Ranking } from '../../../src/rankings/ranking.entity';
+import { StreamingHighlight } from '../../../src/highlights/streaming-highlight.entity';
 import { Watchlist } from '../../../src/watchlist/watchlist.entity';
 import { Review } from '../../../src/reviews/review.entity';
 import { ReviewLike } from '../../../src/reviews/review-like.entity';
@@ -30,6 +31,7 @@ export const INTEGRATION_ENTITIES = [
   RefreshToken,
   Content,
   Ranking,
+  StreamingHighlight,
   Watchlist,
   Review,
   ReviewLike,

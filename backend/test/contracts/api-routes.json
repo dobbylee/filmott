@@ -364,5 +364,17 @@
     "path": "/api/watchlist",
     "guards": ["JwtAuthGuard"],
     "roles": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/highlights",
+    "guards": [],
+    "roles": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/highlights/refresh",
+    "guards": ["JwtAuthGuard", "RolesGuard"],
+    "roles": ["ADMIN"]
   }
 ]
