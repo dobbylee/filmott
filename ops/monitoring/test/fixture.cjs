@@ -22,6 +22,7 @@ const tasks = {
   ranking_weekly_box_office: ['succeeded', 'failed', 'skipped', 'empty'],
   ranking_trending: ['succeeded', 'failed'],
   ranking_korean_tv: ['succeeded', 'failed'],
+  streaming_highlights: ['succeeded', 'failed', 'skipped'],
   person_cache_cleanup: ['succeeded', 'failed'],
   refresh_token_cleanup: ['succeeded', 'failed'],
 };

@@ -26,6 +26,8 @@ export type BackgroundTaskOutcome =
  *   daily·weekly 모두 failed다. 재시도 cron이 이미 충분한 랭킹을 확인하고 건너뛰면 skipped.
  * ranking_trending·ranking_korean_tv: TMDB 트렌딩·한국 TV cron. 내부에서 오류를 모두 삼키므로
  *   failed는 사실상 오르지 않는다(revalidate 등 바깥 단계의 예외만).
+ * streaming_highlights: OTT 인기작·공개 예정작 cron. 저장한 작품이 없으면 failed, 일부 목록만
+ *   실패하면 succeeded(Sentry로 보고)다. API 키가 없으면 skipped.
  * person_cache_cleanup: 인물 cache 만료 정리 cron(동기, 예외 시에만 failed).
  * refresh_token_cleanup: 만료 refresh token 삭제 cron. DB 오류는 던져지므로 failed가 오른다.
  */
@@ -37,6 +39,7 @@ export const BACKGROUND_TASK_OUTCOMES = {
   ranking_weekly_box_office: ['succeeded', 'failed', 'skipped', 'empty'],
   ranking_trending: ['succeeded', 'failed'],
   ranking_korean_tv: ['succeeded', 'failed'],
+  streaming_highlights: ['succeeded', 'failed', 'skipped'],
   person_cache_cleanup: ['succeeded', 'failed'],
   refresh_token_cleanup: ['succeeded', 'failed'],
 } as const satisfies Record<string, readonly BackgroundTaskOutcome[]>;

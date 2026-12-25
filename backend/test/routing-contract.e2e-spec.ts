@@ -18,7 +18,7 @@ describe('실제 module의 API·cron 등록 계약', () => {
     await harness?.close();
   });
 
-  it('61개 공개 route와 내부 계측 1개의 경로·method·guard·role을 중복 없이 유지해야 한다', () => {
+  it('63개 공개 route와 내부 계측 1개의 경로·method·guard·role을 중복 없이 유지해야 한다', () => {
     const discovery = harness.app.get(DiscoveryService);
     const scanner = new MetadataScanner();
     const routes: typeof expectedRoutes = [];
@@ -86,7 +86,7 @@ describe('실제 module의 API·cron 등록 계약', () => {
     expect(routes).toEqual(sortedExpected);
     expect(
       new Set(routes.map((route) => `${route.method} ${route.path}`)).size,
-    ).toBe(62);
+    ).toBe(64);
   });
 
   it('cron의 이름·KST 예약 표현식과 단일 provider 등록을 유지해야 한다', () => {
@@ -137,6 +137,7 @@ describe('실제 module의 API·cron 등록 계약', () => {
       ['weekly-box-office-retry', '30 1 * * 1'],
       ['daily-trending', '0 6 * * *'],
       ['korean-tv-discover', '0 7 * * *'],
+      ['streaming-highlights', '30 5 * * *'],
     ].map(([name, cronTime]) => ({ name, cronTime, timeZone: 'Asia/Seoul' }));
     expect(cron.sort((a, b) => a.name.localeCompare(b.name))).toEqual(
       expected.sort((a, b) => a.name.localeCompare(b.name)),

@@ -17,6 +17,8 @@ import { BackgroundTaskMetrics } from '../src/monitoring/background-task-metrics
 import { HttpResponseMetrics } from '../src/monitoring/http-response-metrics';
 import { ContentsCacheMetrics } from '../src/contents/contents-cache-metrics';
 import { RecommendationCacheMetrics } from '../src/recommendation/recommendation-cache-metrics';
+import { HighlightsQueryService } from '../src/highlights/services/highlights-query.service';
+import { HighlightsSyncService } from '../src/highlights/services/highlights-sync.service';
 import { ChatCacheMetrics } from '../src/chat/chat-cache-metrics';
 import { INTEGRATION_ENTITIES } from './integration/helpers/database';
 import { createContractApp } from './contracts/contract-app';
@@ -48,6 +50,8 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
       RelatedContentService,
       RankingsQueryService,
       RankingsManagementService,
+      HighlightsQueryService,
+      HighlightsSyncService,
       ChatService,
       IntentAnalyzerService,
       // 지표가 내부 endpoint와 같은 registry에 모이려면 하나씩만 있어야 한다.
@@ -95,7 +99,7 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
       }
     }
     // 수집이 비면 검사가 아무것도 확인하지 않으므로 현재 소유자 수 이상이어야 한다.
-    expect(owners.size).toBeGreaterThanOrEqual(6);
+    expect(owners.size).toBeGreaterThanOrEqual(7);
     expect(
       [...owners]
         .filter(([, injected]) => injected !== metrics)

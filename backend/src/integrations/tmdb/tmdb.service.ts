@@ -34,6 +34,7 @@ export interface TmdbItem {
   genres?: { id: number; name: string }[];
   runtime?: number;
   number_of_episodes?: number;
+  seasons?: { season_number: number; air_date?: string | null }[];
   episode_run_time?: number[];
   origin_country?: string[];
   original_language?: string;
