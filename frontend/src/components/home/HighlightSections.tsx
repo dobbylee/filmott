@@ -17,7 +17,7 @@ export interface Highlights {
   }[];
 }
 
-export const POPULAR_TITLE = '지금 OTT 인기작';
+export const POPULAR_TITLE = 'OTT 인기작';
 
 /** 2027-01-06 → 1월 6일 */
 function formatReleaseDate(date: string): string {
@@ -47,7 +47,7 @@ export default function HighlightSections({
       )}
       {upcoming.length > 0 && (
         <RankingCarousel
-          title="곧 공개돼요"
+          title="공개 예정 작품"
           items={upcoming.map(
             ({ serviceName, releaseDate, season, content }) => ({
               id: content.id,
