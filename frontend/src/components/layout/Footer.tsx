@@ -136,6 +136,8 @@ export default function Footer() {
             <a href="https://www.kobis.or.kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">KOBIS</a>
             {' '}데이터를 활용하며, OTT 정보는{' '}
             <a href="https://www.justwatch.com/kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">JustWatch</a>
+            가, OTT 인기작과 공개 예정 정보는{' '}
+            <a href="https://www.movieofthenight.com/about/api" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">Streaming Availability API by Movie of the Night</a>
             가 제공합니다.
           </p>
           {/* TMDB 약관: 승인된 로고를 변형 없이, filmott 로고보다 작게 표시한다. */}

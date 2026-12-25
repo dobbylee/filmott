@@ -5,7 +5,11 @@ import TmdbImage, { replaceTmdbSize } from '@/components/common/TmdbImage';
 
 export interface RankingItem {
   id: number;
-  rank: number;
+  rank?: number;
+  /** 순위 대신 왼쪽 위에 표시할 문구(예: 공개일) */
+  badge?: string;
+  /** 제목 아래 연도·유형 대신 표시할 문구 */
+  note?: string;
   audienceCount?: number;
   posterUrl?: string;
   content: {
@@ -57,9 +61,16 @@ export default function RankingCard({ item }: RankingCardProps) {
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-60 group-hover:opacity-90 transition-opacity duration-300" />
 
         {/* 순위 배지 (네온 스타일) */}
-        <div className="absolute top-2 left-2 flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-700 to-indigo-600 text-sm font-black text-white shadow-[0_0_15px_rgba(192,38,211,0.5)]">
-          {item.rank}
-        </div>
+        {item.rank !== undefined && (
+          <div className="absolute top-2 left-2 flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-700 to-indigo-600 text-sm font-black text-white shadow-[0_0_15px_rgba(192,38,211,0.5)]">
+            {item.rank}
+          </div>
+        )}
+        {item.badge && (
+          <div className="absolute top-2 left-2 rounded-full bg-gradient-to-br from-fuchsia-700 to-indigo-600 px-2.5 py-1 text-xs font-bold text-white">
+            {item.badge}
+          </div>
+        )}
 
         {/* 별점 */}
         {rating && Number(rating) > 0 && (
@@ -77,8 +88,14 @@ export default function RankingCard({ item }: RankingCardProps) {
           <div className="mt-1 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-medium text-white/60">
               {!content && hasPoster && <span className="text-white/70">상세정보 준비 중</span>}
-              {content?.releaseDate && <span>{content.releaseDate.substring(0, 4)}</span>}
-              {content && <span>{content.contentType === 'tv' ? '시리즈' : '영화'}</span>}
+              {item.note ? (
+                <span>{item.note}</span>
+              ) : (
+                <>
+                  {content?.releaseDate && <span>{content.releaseDate.substring(0, 4)}</span>}
+                  {content && <span>{content.contentType === 'tv' ? '시리즈' : '영화'}</span>}
+                </>
+              )}
             </div>
             {item.audienceCount ? (
               <span className="text-sm font-semibold text-white/80">

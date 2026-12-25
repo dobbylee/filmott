@@ -14,7 +14,7 @@ filmott는 영화와 TV/OTT 작품을 탐색하고, 감상 기록과 리뷰를 �
 
 ### 작품 발견
 
-[filmott](https://filmott.kr)에서 국내 일간·주간 박스오피스와 TMDB 트렌드를
+[filmott](https://filmott.kr)에서 국내 OTT별 인기작과 공개 예정작을
 확인할 수 있습니다. 제목 검색과 영화·TV, 장르, OTT, 연도별 필터 탐색도
 지원합니다.
 
@@ -39,7 +39,7 @@ Google, Kakao, Naver 계정으로 로그인할 수 있습니다. 작품을 `보�
 
 ## 주요 기능
 
-- KOBIS 국내 박스오피스와 TMDB 글로벌 트렌드 제공
+- 넷플릭스·디즈니+ 등 국내 OTT 인기작과 공개 예정작 제공
 - 제목 검색과 장르·OTT·연도·콘텐츠 유형별 탐색
 - 영화·TV 상세 정보, 인물 필모그래피, 관련 작품 제공
 - OpenAI Structured Outputs와 pgvector를 활용한 대화형 추천
@@ -57,7 +57,7 @@ Google, Kakao, Naver 계정으로 로그인할 수 있습니다. 작품을 `보�
 | Backend | NestJS 11, TypeORM 0.3, Node.js 24 |
 | Database | PostgreSQL 18, pgvector 0.8 |
 | AI/Search | OpenAI, Structured Outputs, SSE, PostgreSQL filter search, vector similarity |
-| External services | TMDB, KOBIS, Google·Kakao·Naver OAuth, Cloudflare R2 |
+| External services | TMDB, KOBIS, Streaming Availability API, Google·Kakao·Naver OAuth, Cloudflare R2 |
 | Infrastructure | Docker Compose, Nginx, Cloudflare, blue-green deployment |
 | Observability | Sentry, Google Analytics |
 | Testing | Jest, Vitest, Testing Library, MSW, Playwright |

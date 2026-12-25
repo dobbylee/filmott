@@ -29,6 +29,12 @@ describe('Footer', () => {
     expect(screen.getByText('KOBIS')).toBeInTheDocument();
     // TMDB 약관: OTT 정보는 JustWatch를 밝히고, TMDB의 보증이 아님을 알려야 한다.
     expect(screen.getByText('JustWatch')).toBeInTheDocument();
+    // 제공처 약관: 이름과 이 주소의 링크를 함께 표시해야 한다.
+    expect(
+      screen.getByRole('link', {
+        name: 'Streaming Availability API by Movie of the Night',
+      }),
+    ).toHaveAttribute('href', 'https://www.movieofthenight.com/about/api');
     expect(screen.getByAltText('TMDB 로고')).toHaveAttribute(
       'src',
       '/logos/tmdb.svg',
