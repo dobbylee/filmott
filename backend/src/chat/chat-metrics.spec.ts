@@ -136,6 +136,21 @@ describe('채팅 응답 시간 계측', () => {
     );
   });
 
+  it('출력 시작이 늦어 끊은 호출은 재생성과 별도로 세야 한다', async () => {
+    const timer = metrics.startRequest();
+    timer.startAnswerAttempt();
+    timer.markAnswerTimeout();
+    timer.startAnswerAttempt();
+    timer.finish('completed');
+    timer.markAnswerTimeout(); // 요청이 끝난 뒤에는 세지 않는다.
+
+    const output = await text();
+    expect(output).toContain(
+      'filmott_chat_answer_first_output_timeouts_total 1\n',
+    );
+    expect(output).toContain('filmott_chat_answer_retries_total 1\n');
+  });
+
   it('한 답변의 본문이 여러 조각으로 나가면 처음 조각을 기준으로 해야 한다', async () => {
     const timer = metrics.startRequest();
     timer.startAnswerAttempt();

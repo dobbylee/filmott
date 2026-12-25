@@ -72,6 +72,7 @@ function metricsBody(heap) {
     ...histogram('filmott_chat_answer_first_text_seconds', '', ['']),
     ...histogram('filmott_chat_request_duration_seconds', 'outcome', ['completed', 'failed', 'aborted']),
     'filmott_chat_requests_in_flight 1', 'filmott_chat_answer_retries_total 2',
+    'filmott_chat_answer_first_output_timeouts_total 1',
     ...workload(),
   ];
   // 평소에는 이후 지표가 늘어날 여유분을 둔다. atLimit은 sample_limit과 같게, oversize는 1개 넘긴다.

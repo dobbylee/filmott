@@ -160,7 +160,7 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         workload_row=next(i for i,p in enumerate(panels) if p['title']=='cache·background·응답 결과·재시작')
         chat_exprs=[(p['title'],t['expr'].replace('$__range','5m')) for p in panels[:workload_row]
                     for t in p.get('targets',[]) if 'filmott_chat_' in t['expr']]
-        assert len(chat_exprs)==17
+        assert len(chat_exprs)==18
         usage=[t['expr'] for p in panels for t in p.get('targets',[]) if 'scrape_sample_limit' in t['expr']]
         assert len(usage)==1
         wait_for('dashboard 한도 대비 사용량',lambda: 0<float(query(usage[0])[0]['value'][1])<0.5)

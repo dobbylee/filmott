@@ -66,10 +66,11 @@ const chatPanels = [
       { expr: `sum by (outcome) (increase(${chat('filmott_chat_request_duration_seconds_count', 'outcome=~"failed|aborted"')}[$__range])) / ignoring(outcome) group_left sum(increase(${chat('filmott_chat_request_duration_seconds_count')}[$__range]))`, legend: '{{outcome}}' },
     ] },
   { title: '채팅 진행 중 요청과 답변 재시도', type: 'timeseries', unit: 'short',
-    description: '진행 중 요청 수(gauge)와 최근 1시간 답변 재시도 수.',
+    description: '진행 중 요청 수(gauge)와 최근 1시간 답변 재시도 수. 응답 시작 지연은 답변 AI가 10초 안에 출력을 시작하지 않아 끊고 다시 부른 수다.',
     targets: [
       { expr: `max(${chat('filmott_chat_requests_in_flight')})`, legend: '진행 중' },
       { expr: `sum(increase(${chat('filmott_chat_answer_retries_total')}[1h]))`, legend: '재시도 (1시간)' },
+      { expr: `sum(increase(${chat('filmott_chat_answer_first_output_timeouts_total')}[1h]))`, legend: '그중 응답 시작 지연 (1시간)' },
     ] },
   { title: '채팅 요청 건수 (선택 기간)', type: 'stat', unit: 'short',
     description: '위 비율과 분위수의 표본 수. 수십 건 미만이면 p90은 참고만 한다.',

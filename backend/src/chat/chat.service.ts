@@ -23,10 +23,15 @@ import { StructuredChatStreamAccumulator } from './structured-chat-stream';
 import { ChatContextService } from './chat-context.service';
 import { RecommendationCandidateService } from '../recommendation/recommendation-candidate.service';
 import type { RecommendationRerankContext } from '../recommendation/recommendation.types';
-import { ChatResponseStreamService } from './chat-response-stream.service';
+import {
+  ChatFirstOutputTimeoutError,
+  ChatResponseStreamService,
+} from './chat-response-stream.service';
 import { ChatMetrics, type ChatRequestTimer } from './chat-metrics';
 
 const OPENAI_CHAT_MAX_ATTEMPTS = 2;
+// 정상 호출은 2~4초에 출력을 시작한다. 드물게 20초를 넘기는 호출을 끊고 다시 부른다.
+const OPENAI_CHAT_FIRST_OUTPUT_TIMEOUT_MS = 10_000;
 const STRUCTURED_RESPONSE_RETRY_INSTRUCTION = `
 
 ## 응답 재생성
@@ -350,6 +355,7 @@ export class ChatService {
     if (signal?.aborted) return;
 
     // 11. GPT 구조화 응답 호출. 부분 응답 뒤 검증 실패 시 client를 reset하고 한 번 재생성한다.
+    // 첫 호출이 제때 출력을 시작하지 않아도 끊고 재생성한다. 마지막 호출은 끊지 않고 기다린다.
     let resolvedResponse: {
       text: string;
       recommendations: ReturnType<
@@ -357,12 +363,10 @@ export class ChatService {
       >['recommendations'];
     } | null = null;
     const endAnswerStage = timer.startStage('answer');
+    let attemptSystemPrompt = systemPrompt;
     for (let attempt = 0; attempt < OPENAI_CHAT_MAX_ATTEMPTS; attempt += 1) {
+      const isLastAttempt = attempt === OPENAI_CHAT_MAX_ATTEMPTS - 1;
       timer.startAnswerAttempt();
-      const attemptSystemPrompt =
-        attempt === 0
-          ? systemPrompt
-          : `${systemPrompt}${STRUCTURED_RESPONSE_RETRY_INSTRUCTION}`;
       const accumulator = new StructuredChatStreamAccumulator();
       const stream = this.chatResponseStreamService.startResponseStream(
         attemptSystemPrompt,
@@ -381,6 +385,7 @@ export class ChatService {
             confirmedRecommendationCandidates,
             (text) => emit('text', { content: text }),
             signal,
+            isLastAttempt ? undefined : OPENAI_CHAT_FIRST_OUTPUT_TIMEOUT_MS,
           );
         if (signal?.aborted) return;
 
@@ -405,12 +410,15 @@ export class ChatService {
         if (accumulator.getEmittedText() && !signal?.aborted) {
           emit('reset', {});
         }
-        if (
-          !(error instanceof BadRequestException) ||
-          attempt === OPENAI_CHAT_MAX_ATTEMPTS - 1
-        ) {
+        if (error instanceof ChatFirstOutputTimeoutError && !isLastAttempt) {
+          // 응답 형식이 틀린 것이 아니므로 재생성 지시를 붙이지 않는다.
+          timer.markAnswerTimeout();
+          continue;
+        }
+        if (!(error instanceof BadRequestException) || isLastAttempt) {
           throw error;
         }
+        attemptSystemPrompt = `${systemPrompt}${STRUCTURED_RESPONSE_RETRY_INSTRUCTION}`;
       }
     }
 

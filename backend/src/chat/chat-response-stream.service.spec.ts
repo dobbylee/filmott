@@ -2,10 +2,13 @@ import type OpenAI from 'openai';
 import type { OpenAIChatClient } from '../integrations/openai/openai-chat.client';
 import { CHAT_RESPONSE_FORMAT } from './structured-chat-response';
 import type { ChatHistoryMessageDto } from './dto/send-message.dto';
-import { OpenAIError } from 'openai';
+import OpenAIClient, { OpenAIError } from 'openai';
 import { LengthFinishReasonError } from 'openai/error';
 import type { ChatCompletionStream } from 'openai/lib/ChatCompletionStream';
-import { ChatResponseStreamService } from './chat-response-stream.service';
+import {
+  ChatFirstOutputTimeoutError,
+  ChatResponseStreamService,
+} from './chat-response-stream.service';
 import type { SimilarContent } from '../recommendation/recommendation.types';
 import type { StructuredChatResponse } from './structured-chat-response';
 import { StructuredChatStreamAccumulator } from './structured-chat-stream';
@@ -280,5 +283,187 @@ describe('ChatResponseStreamService', () => {
         jest.fn(),
       ),
     ).rejects.toThrow('AI 응답 형식이 올바르지 않습니다');
+  });
+
+  describe('첫 출력 제한 시간', () => {
+    const answer =
+      '{"message":"안녕하세요.","recommendations":[],"followUpQuestion":""}';
+    const frame = (delta: Record<string, string>, finish: string | null) =>
+      `data: ${JSON.stringify({
+        id: 'stream',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: 'gpt-6-luna',
+        choices: [{ index: 0, delta, finish_reason: finish }],
+      })}\n\n`;
+    const wait = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+
+    // 실제 SDK의 abort·종료 순서를 거치도록 fetch만 바꾼다.
+    function collect(
+      fetch: (signal: AbortSignal) => Promise<Response>,
+      {
+        timeoutMs,
+        signal,
+        maxRetries = 0,
+      }: { timeoutMs?: number; signal?: AbortSignal; maxRetries?: number },
+    ) {
+      const sdk = new OpenAIClient({
+        apiKey: 'test-key',
+        maxRetries,
+        fetch: (_url, init) => fetch(init!.signal as AbortSignal),
+      });
+      client.stream.mockImplementation(
+        (...args: Parameters<OpenAIChatClient['stream']>) =>
+          sdk.chat.completions.stream(...args),
+      );
+      const emitText = jest.fn();
+      const result = service.collectAndEmitStructuredResponse(
+        service.startResponseStream('시스템', [], '안녕', signal),
+        new StructuredChatStreamAccumulator(),
+        [],
+        emitText,
+        signal,
+        timeoutMs,
+      );
+      return { result, emitText };
+    }
+    // 실제 fetch처럼 중단되면 본문 읽기도 실패한다. push가 끝나도 열려 있으면 stalled를 준다.
+    const sse = (
+      signal: AbortSignal,
+      write: (push: (text: string) => void) => Promise<void> | void,
+      { stalled = false } = {},
+    ) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async start(controller) {
+            signal.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            );
+            await write((text) =>
+              controller.enqueue(new TextEncoder().encode(text)),
+            );
+            if (!stalled && !signal.aborted) controller.close();
+          },
+        }),
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      );
+    const neverResponds = (signal: AbortSignal) =>
+      new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () =>
+          reject(new DOMException('aborted', 'AbortError')),
+        );
+      });
+
+    it('응답 header가 오지 않으면 호출을 끊고 시간 초과로 알려야 한다', async () => {
+      let upstream: AbortSignal | undefined;
+      const { result, emitText } = collect(
+        (signal) => {
+          upstream = signal;
+          return neverResponds(signal);
+        },
+        { timeoutMs: 30 },
+      );
+
+      await expect(result).rejects.toBeInstanceOf(ChatFirstOutputTimeoutError);
+      expect(upstream?.aborted).toBe(true);
+      expect(emitText).not.toHaveBeenCalled();
+    });
+
+    it('본문 없는 첫 chunk만 오고 멈추면 출력이 시작된 것으로 보지 않아야 한다', async () => {
+      const { result } = collect(
+        (signal) =>
+          Promise.resolve(
+            sse(
+              signal,
+              (push) => push(frame({ role: 'assistant', content: '' }, null)),
+              { stalled: true },
+            ),
+          ),
+        { timeoutMs: 30 },
+      );
+
+      await expect(result).rejects.toBeInstanceOf(ChatFirstOutputTimeoutError);
+    });
+
+    it('제한 시간 안에 출력이 시작되면 끝나는 시각이 늦어도 끊지 않아야 한다', async () => {
+      const { result } = collect(
+        (signal) =>
+          Promise.resolve(
+            sse(signal, async (push) => {
+              push(
+                frame({ role: 'assistant', content: answer.slice(0, 5) }, null),
+              );
+              await wait(300);
+              push(frame({ content: answer.slice(5) }, null));
+              push(frame({}, 'stop') + 'data: [DONE]\n\n');
+            }),
+          ),
+        { timeoutMs: 150 },
+      );
+
+      await expect(result).resolves.toBe(answer);
+    });
+
+    it('제한 시간을 주지 않으면 늦게 시작한 출력도 끝까지 기다려야 한다', async () => {
+      const { result } = collect(async (signal) => {
+        await wait(60);
+        return sse(signal, (push) => {
+          push(frame({ role: 'assistant', content: answer }, null));
+          push(frame({}, 'stop') + 'data: [DONE]\n\n');
+        });
+      }, {});
+
+      await expect(result).resolves.toBe(answer);
+    });
+
+    it('사용자가 먼저 연결을 끊으면 시간 초과로 바꾸지 않아야 한다', async () => {
+      const user = new AbortController();
+      const { result } = collect(neverResponds, {
+        timeoutMs: 1000,
+        signal: user.signal,
+      });
+      setTimeout(() => user.abort(), 20);
+
+      const error: unknown = await result.catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(ChatFirstOutputTimeoutError);
+    });
+
+    const rateLimited = (retryAfterMs: number) => () =>
+      Promise.resolve(
+        Response.json(
+          { error: { message: 'busy' } },
+          {
+            status: 429,
+            headers: { 'retry-after-ms': String(retryAfterMs) },
+          },
+        ),
+      );
+
+    it('SDK가 재시도를 기다리는 중이어도 제한 시간에 바로 끝내고 추가 요청을 보내지 않아야 한다', async () => {
+      const fetch = jest.fn(rateLimited(400));
+      const startedAt = performance.now();
+      const { result } = collect(fetch, { timeoutMs: 50, maxRetries: 2 });
+
+      await expect(result).rejects.toBeInstanceOf(ChatFirstOutputTimeoutError);
+      expect(performance.now() - startedAt).toBeLessThan(300);
+      await wait(500);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('재시도 대기 중 사용자가 끊은 뒤 제한 시간이 지나도 시간 초과로 바꾸지 않아야 한다', async () => {
+      const user = new AbortController();
+      const { result } = collect(rateLimited(200), {
+        timeoutMs: 60,
+        signal: user.signal,
+        maxRetries: 2,
+      });
+      setTimeout(() => user.abort(), 20);
+
+      const error: unknown = await result.catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(ChatFirstOutputTimeoutError);
+    });
   });
 });

@@ -17,6 +17,7 @@ import { OpenAIEmbeddingClient } from '../src/integrations/openai/openai-embeddi
 import { OpenAISdkProvider } from '../src/integrations/openai/openai-sdk.provider';
 import { ContentMetadataService } from '../src/recommendation/content-metadata.service';
 import { ContentMetadata } from '../src/recommendation/content-metadata.entity';
+import { MetricsRegistry } from '../src/monitoring/metrics-registry';
 import { createContractApp } from './contracts/contract-app';
 import {
   completionResponse,
@@ -486,6 +487,80 @@ describe('채팅 실제 SDK·업무·HTTP SSE 계약', () => {
       expect(calls).toHaveLength(4);
       const messages = calls[3].body.messages as { content: string }[];
       expect(messages[0].content).toContain('응답 재생성');
+    },
+  );
+
+  it.each([false, true])(
+    '답변 출력이 제때 시작되지 않으면 호출을 끊고 같은 요청으로 한 번만 다시 불러야 한다 (두 번째도 지연=%s)',
+    async (slowAgain) => {
+      await seedRecommendation();
+      const streams: Call[] = [];
+      respond = async (call) => {
+        if (!call.body.stream) return knowledgeResponse(call);
+        streams.push(call);
+        if (streams.length === 1)
+          return new Promise<Response>((_, reject) => {
+            call.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          });
+        // 두 번째 호출에는 제한이 없으므로 1차 제한 시간보다 늦어도 끊기지 않는다.
+        if (slowAgain) await new Promise((done) => setTimeout(done, 200));
+        return streamResponse(recommendationJson('최종 이유'));
+      };
+      // 운영 제한 시간을 확인하고, 테스트에서는 짧은 값으로 바꿔 실제 경로를 실행한다.
+      const service = harness.app.get(ChatResponseStreamService);
+      const collect = service.collectAndEmitStructuredResponse.bind(service);
+      const timeouts: (number | undefined)[] = [];
+      const observer = jest
+        .spyOn(service, 'collectAndEmitStructuredResponse')
+        .mockImplementation(
+          (stream, accumulator, candidates, emit, signal, ms) => {
+            timeouts.push(ms);
+            return collect(
+              stream,
+              accumulator,
+              candidates,
+              emit,
+              signal,
+              ms === undefined ? undefined : 50,
+            );
+          },
+        );
+      const batch = jest.spyOn(
+        harness.app.get<ContentMetadataService>(ContentMetadataService),
+        'batchCacheByContentIds',
+      );
+      let response: request.Response;
+      try {
+        response = await request(harness.app.getHttpServer())
+          .post('/api/chat/messages')
+          .send({ content: '드라마 영화 추천해줘' })
+          .expect(201);
+      } finally {
+        await Promise.allSettled(
+          batch.mock.results
+            .filter((result) => result.type === 'return')
+            .map((result) => result.value),
+        );
+        batch.mockRestore();
+        observer.mockRestore();
+      }
+
+      expect(timeouts).toEqual([10_000, undefined]);
+      expect(events(response.text).map(({ event }) => event)).toEqual([
+        'text',
+        'recommendations',
+        'done',
+      ]);
+      expect(streams).toHaveLength(2);
+      expect(streams[0].signal?.aborted).toBe(true);
+      expect(streams[1].body).toEqual(streams[0].body);
+      const metrics = await harness.app.get(MetricsRegistry).registry.metrics();
+      expect(metrics).toContain(
+        'filmott_chat_answer_first_output_timeouts_total 1\n',
+      );
+      expect(metrics).toContain('filmott_chat_answer_retries_total 1\n');
     },
   );
 

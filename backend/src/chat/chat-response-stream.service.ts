@@ -25,6 +25,14 @@ import { getStructuredChatProgress } from './structured-chat-progress';
 const INCOMPLETE_RESPONSE_MESSAGE =
   'AI 응답이 완성되기 전에 종료되었습니다. 다시 시도해주세요.';
 
+/** 정해진 시간 안에 모델 출력이 하나도 오지 않아 호출을 끊었다. 화면에 보낸 본문은 없다. */
+export class ChatFirstOutputTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`AI 응답이 ${timeoutMs}ms 안에 시작되지 않았습니다.`);
+    this.name = 'ChatFirstOutputTimeoutError';
+  }
+}
+
 @Injectable()
 export class ChatResponseStreamService {
   constructor(private readonly openai: OpenAIChatClient) {}
@@ -64,7 +72,22 @@ export class ChatResponseStreamService {
     candidates: SimilarContent[],
     emitText: (content: string) => void,
     signal?: AbortSignal,
+    firstOutputTimeoutMs?: number,
   ): Promise<string> {
+    let firstOutputTimer: NodeJS.Timeout | undefined;
+    // SDK는 재시도 대기(retry-after) 중에 abort를 확인하지 않는다. 스트림이 끝나기를 기다리지 않고
+    // 제한 시간에 바로 거절한다. 끊긴 호출은 대기가 끝나도 새 요청을 보내지 않는다.
+    const firstOutputTimeout =
+      firstOutputTimeoutMs === undefined
+        ? undefined
+        : new Promise<never>((_, reject) => {
+            firstOutputTimer = setTimeout(() => {
+              // 사용자가 먼저 끊었으면 다시 부르지 않도록 중단으로 끝나게 둔다.
+              if (signal?.aborted) return;
+              reject(new ChatFirstOutputTimeoutError(firstOutputTimeoutMs));
+              stream.abort();
+            }, firstOutputTimeoutMs);
+          });
     let accumulatorErrorMessage: string | null = null;
     let partialResponseText = '';
     const handleContentDelta = ({
@@ -108,7 +131,12 @@ export class ChatResponseStreamService {
     eventStream.on?.('content.delta', handleContentDelta);
 
     try {
-      const responseText = await this.collectStructuredResponse(stream, signal);
+      const collecting = this.collectStructuredResponse(stream, signal, () =>
+        clearTimeout(firstOutputTimer),
+      );
+      const responseText = await (firstOutputTimeout
+        ? Promise.race([collecting, firstOutputTimeout])
+        : collecting);
       if (accumulatorErrorMessage) {
         throw new BadRequestException(accumulatorErrorMessage);
       }
@@ -133,6 +161,7 @@ export class ChatResponseStreamService {
       }
       throw error instanceof Error ? error : new Error(String(error));
     } finally {
+      clearTimeout(firstOutputTimer);
       eventStream.off?.('content.delta', handleContentDelta);
     }
   }
@@ -140,6 +169,7 @@ export class ChatResponseStreamService {
   async collectStructuredResponse(
     stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>,
     signal?: AbortSignal,
+    onOutput?: () => void,
   ): Promise<string> {
     let responseText = '';
     let refusalText = '';
@@ -150,6 +180,7 @@ export class ChatResponseStreamService {
       if (signal?.aborted) return '';
 
       const choice = chunk.choices[0];
+      if (choice?.delta?.content || choice?.delta?.refusal) onOutput?.();
       if (choice?.finish_reason) finishReason = choice.finish_reason;
       if (choice?.delta?.content) responseText += choice.delta.content;
       if (choice?.delta?.refusal) refusalText += choice.delta.refusal;

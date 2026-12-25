@@ -33,6 +33,8 @@ export interface ChatRequestTimer {
   startStage(stage: ChatStage): () => void;
   /** 답변 AI 호출 시작. 두 번째 호출부터는 재생성으로 센다. */
   startAnswerAttempt(): void;
+  /** 답변 AI 호출이 제때 출력을 시작하지 않아 끊었다. 이어지는 재생성은 따로 센다. */
+  markAnswerTimeout(): void;
   /** 사용자에게 본문 조각을 보냈다. 화면에 남은 답변의 첫 조각 시각만 기억한다. */
   markText(): void;
   /** 보낸 본문을 화면에서 지웠다(reset). 첫 글자는 다음 본문부터 다시 잰다. */
@@ -62,6 +64,7 @@ export class ChatMetrics {
   private readonly requestDuration: Histogram<'outcome'>;
   private readonly inFlight: Gauge;
   private readonly answerRetries: Counter;
+  private readonly answerFirstOutputTimeouts: Counter;
   private readonly disconnectedInFlight: Gauge;
   private readonly disconnectDrain: Histogram;
 
@@ -100,7 +103,12 @@ export class ChatMetrics {
     });
     this.answerRetries = new Counter({
       name: 'filmott_chat_answer_retries_total',
-      help: 'Chat answers regenerated after an invalid structured response.',
+      help: 'Chat answers regenerated after an invalid structured response or a first output timeout.',
+      registers,
+    });
+    this.answerFirstOutputTimeouts = new Counter({
+      name: 'filmott_chat_answer_first_output_timeouts_total',
+      help: 'Chat answer AI calls aborted because no output started in time.',
       registers,
     });
     this.disconnectedInFlight = new Gauge({
@@ -158,6 +166,12 @@ export class ChatMetrics {
         if (answerAttempts > 1) {
           this.safely('answer_retry', () => this.answerRetries.inc());
         }
+      },
+      markAnswerTimeout: () => {
+        if (finished) return;
+        this.safely('answer_timeout', () =>
+          this.answerFirstOutputTimeouts.inc(),
+        );
       },
       markText: () => {
         if (finished || visibleText) return;
