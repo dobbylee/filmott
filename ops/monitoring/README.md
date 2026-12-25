@@ -182,6 +182,111 @@ docker compose --env-file .env -f docker-compose.prod.yml \
 
 앱·Nginx는기존검증된blue-green rollback/reload절차를따른다. 일반배포는monitoring overlay를읽지않으므로Alloy설정변경후에는명시적으로collector만재생성해야한다. 구성을readonly bind mount한상태에서Git checkout으로inode가바뀔수있어hot reload에의존하지않는다. 기본배포에서orphan경고가나더라도`--remove-orphans`로Alloy를제거하지않는다. rollback으로2A이전이미지로돌아가면계측404가나올수있으며이때수집누락경고는정상적인관측이다.
 
+## 쿼리 통계(pg_stat_statements)
+
+`docker-compose.prod.yml`의 postgres `command`가 모듈을 올린다. 일반 배포는 postgres를 재생성하지 않으므로 아래 절차로 한 번 재시작해야 적용된다. 배포한 뒤 재시작하기 전에는 `init-ssl.sh`나 서비스 이름 없는 `compose up -d`를 실행하지 않는다(postgres가 의도치 않게 재생성된다).
+
+서버 저장소 루트에서 **승인받은 뒤** 순서대로 실행하고, 기대와 다르면 멈춘다. extension과 role은 앱 schema가 아니므로 migration이 아니라 `postgres` DB에 만든다. role은 `pg_dump` 백업에 들어가지 않아 DB를 다시 구축하면 3단계도 다시 한다.
+
+### 1. 사전 확인과 격리 리허설
+
+```sh
+C=filmott-postgres-1
+IMG="$(docker inspect -f '{{.Image}}' "$C")"
+[ "$IMG" = "$(docker image inspect -f '{{.Id}}' filmott-postgres:latest)" ] && echo same   # same이 아니면 재생성 때 image가 바뀐다
+docker exec "$C" sh -c 'ls "$(pg_config --pkglibdir)"/pg_stat_statements.so'
+docker exec "$C" sh -c 'psql -X -U "$POSTGRES_USER" -d postgres -Atc "select type, auth_method from pg_hba_file_rules"'   # local은 trust, 마지막 host는 scram-sha-256
+df -h /home/ubuntu/backups /var/lib/docker   # 여유가 10GiB + DB 크기의 2배 이상
+```
+
+새 dump를 같은 image의 일회용 컨테이너에 복원하고, 그 컨테이너가 새 설정으로 뜨는지 함께 확인한다. dump는 7일 정리에 지워지지 않는 이름으로 따로 남긴다.
+
+```sh
+bash scripts/backup-db.sh
+DUMP="/home/ubuntu/backups/pre_pgss_$(date -u +%Y%m%dT%H%M%SZ).dump"
+cp "$(ls -t /home/ubuntu/backups/backup_*.dump | head -n 1)" "$DUMP"
+R="filmott-pgss-rehearsal-$(date -u +%Y%m%d%H%M%S)"
+docker run -d --name "$R" --network none --cpus 2 --memory 4g --shm-size 1g \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -v "$R":/var/lib/postgresql -v "$DUMP":/restore.dump:ro \
+  "$IMG" postgres -c shared_buffers=512MB -c maintenance_work_mem=512MB \
+  -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=10000
+until docker exec "$R" pg_isready -q -h 127.0.0.1; do sleep 1; done   # 1분 넘게 걸리면 중단하고 docker logs "$R"를 본다
+docker exec "$R" createdb -U postgres restore_check
+docker exec "$R" pg_restore -U postgres -d restore_check --exit-on-error --no-owner --no-privileges /restore.dump; echo "restore=$?"
+docker exec "$R" psql -X -U postgres -d restore_check -Atc 'select (select count(*) from migrations), (select count(*) from contents), (select extversion from pg_extension where extname = $$vector$$)'
+docker exec "$R" psql -X -U postgres -d postgres -c 'create extension pg_stat_statements' -c 'select count(*) from pg_stat_statements(false)'
+docker rm -f "$R" && docker volume rm "$R"   # 확인이 끝난 뒤 이 리허설 자원만 지운다
+```
+
+### 2. 재시작
+
+롤백 파일은 재시작 **전에** 실행 중인 컨테이너에서 만든다. `shared_preload_libraries`가 들어 있으면 이미 재시작된 것이므로 쓰지 않는다.
+
+```sh
+ROLLBACK=/home/ubuntu/backups/filmott-pgss-rollback.yml
+(umask 077; printf 'services:\n  postgres:\n    command: %s\n' "$(docker inspect -f '{{json .Config.Cmd}}' "$C")" > "$ROLLBACK")
+grep -c shared_preload_libraries "$ROLLBACK"   # 0
+docker compose --env-file .env -f docker-compose.prod.yml -f "$ROLLBACK" config --quiet; echo "config=$?"
+docker compose --env-file .env -f docker-compose.prod.yml --dry-run up -d --no-deps --no-build postgres   # postgres 하나만 Recreate
+docker exec "$C" sh -c 'psql -X -U "$POSTGRES_USER" -d postgres -c "select max(now() - xact_start) from pg_stat_activity where pid <> pg_backend_pid()" -c checkpoint'
+```
+
+backend cron(KST 00:05~01:30, 03:00, 06:00, 07:00, 12:00), 서버 cron, 진행 중인 배포를 피한다. 재시작하는 동안 DB를 쓰는 요청은 실패한다. `--no-build`를 빼면 PostgreSQL minor와 pgvector가 함께 바뀔 수 있다.
+
+```sh
+flock -w 60 /var/lock/filmott-ops.lock \
+  docker compose --env-file .env -f docker-compose.prod.yml up -d --no-deps --no-build -t 120 --wait postgres; echo "up=$?"
+```
+
+### 3. 검증과 extension·role 생성
+
+```sh
+docker inspect -f '{{.State.Health.Status}} restarts={{.RestartCount}} image={{.Image}}' "$C"   # healthy, 0, 이전과 같은 image
+docker logs --since 10m "$C" 2>&1 | grep -E 'FATAL|PANIC|ready to accept|shut down|recovery'     # 전체 로그는 쿼리 값이 있을 수 있어 공유하지 않는다
+docker exec -i "$C" sh -c 'psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
+CREATE EXTENSION pg_stat_statements;
+CREATE ROLE filmott_stats LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 2;
+GRANT pg_read_all_stats TO filmott_stats;
+ALTER ROLE filmott_stats SET default_transaction_read_only = on;
+ALTER ROLE filmott_stats SET statement_timeout = '15s';
+ALTER ROLE filmott_stats SET lock_timeout = '2s';
+SQL
+docker exec "$C" psql -X -U filmott_stats -d postgres -c 'show pg_stat_statements.max' -c 'select dealloc, stats_reset from pg_stat_statements_info'
+docker exec "$C" sh -c 'psql -X -U filmott_stats -d "$POSTGRES_DB" -c "select count(*) from users"'   # permission denied여야 한다
+```
+
+`filmott_stats`에는 비밀번호를 만들지 않는다. 네트워크로는 로그인할 수 없고 컨테이너 안에서만 쓴다. 이어서 https://filmott.kr 200, DB를 쓰는 랭킹·상세 조회, 추천 또는 채팅 1회, backend 로그에 연결 오류가 이어지지 않는지, `bash scripts/backup-db.sh` 성공을 확인한다.
+
+### 4. snapshot
+
+```sh
+bash scripts/export-pgss-snapshot.sh   # meta·stats. query text도 필요할 때만 --with-query-text를 붙인다
+```
+
+- `/home/ubuntu/pgss-snapshots`(700)에 600 파일로 저장한다. query text에는 utility 문장의 literal이 남을 수 있으므로 서버 밖으로 옮기지 않는다. 비밀번호가 든 SQL을 직접 실행하지 않는다.
+- 두 snapshot은 `(userid, dbid, toplevel, queryid)`와 `stats_since`가 같은 행만 뺀다. 평균은 `Δtotal_exec_time / Δcalls`이고 min·max·stddev는 빼지 않는다. `stats_reset`이 바뀌었거나 `dealloc`이 늘었으면 비교 불완전으로 표시한다. `pg_stat_statements_reset()`은 실행하지 않는다.
+- 같은 쿼리도 여러 행으로 나뉠 수 있다. `IN ($1,$2,…)`는 길이가 달라도(2개 이상) 합쳐지지만, 목록 뒤에 다른 parameter가 있거나 여러 행을 넣는 `INSERT … VALUES`면 개수마다 다른 행이 된다. `meta`의 `entry_count`가 `max`에 가까워지는지 본다.
+
+### 5. 롤백
+
+부하가 의심되면 재시작 없이 수집만 끈다. 다시 켤 때는 `ALTER SYSTEM RESET pg_stat_statements.track;`과 `SELECT pg_reload_conf();`를 실행한다.
+
+```sh
+docker exec -i "$C" sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
+ALTER SYSTEM SET pg_stat_statements.track = 'none';
+SELECT pg_reload_conf();
+SQL
+```
+
+기동에 실패하거나 모듈을 내려야 하면 이전 `command`로 재생성한다. 데이터 volume은 그대로다.
+
+```sh
+flock -w 60 /var/lock/filmott-ops.lock \
+  docker compose --env-file .env -f docker-compose.prod.yml -f "$ROLLBACK" up -d --no-deps --no-build -t 120 --wait postgres; echo "up=$?"
+```
+
+그 뒤 compose 변경을 revert해 배포한다. 배포 전에 롤백 파일 없이 postgres를 `up`하면 새 설정으로 다시 바뀐다. 완전히 제거하려면 `postgres` DB에서 `ALTER SYSTEM RESET pg_stat_statements.track`, `DROP EXTENSION pg_stat_statements`, `DROP ROLE filmott_stats`를 각각 실행한다.
+
 ## 로컬 검증
 
 ```sh

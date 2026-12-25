@@ -163,6 +163,13 @@ services:
       - max_parallel_maintenance_workers=2
       - -c
       - log_min_duration_statement=1000
+      # 쿼리 통계. track은 재시작 없이 ALTER SYSTEM으로 끌 수 있도록 여기에 넣지 않는다.
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.max=10000
+    # 기본 10초로는 종료 checkpoint 중에 강제 종료될 수 있다.
+    stop_grace_period: 2m
     shm_size: '8g'
     ports:
       - '127.0.0.1:5432:5432'
