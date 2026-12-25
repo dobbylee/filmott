@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import { Film, Tv } from 'lucide-react';
 
@@ -137,6 +138,21 @@ export default function Footer() {
             <a href="https://www.justwatch.com/kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">JustWatch</a>
             가 제공합니다.
           </p>
+          {/* TMDB 약관: 승인된 로고를 변형 없이, filmott 로고보다 작게 표시한다. */}
+          <a
+            href="https://www.themoviedb.org"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="my-1.5 inline-block"
+          >
+            <Image
+              src="/logos/tmdb.svg"
+              alt="TMDB 로고"
+              width={92}
+              height={12}
+              unoptimized
+            />
+          </a>
           <p lang="en" className="mb-1 text-xs">
             This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
           </p>
