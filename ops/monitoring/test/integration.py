@@ -336,6 +336,6 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
             if os.environ.get('FILMOTT_TEST_KEEP_LOGS'):
                 try: Path(os.environ['FILMOTT_TEST_KEEP_LOGS'],container+'.log').write_text(command('docker','logs',container))
                 except subprocess.CalledProcessError: pass
-            subprocess.run(['docker','rm','-f',container],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
+            subprocess.run(['docker','rm','-f','-v',container],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
         if network:
             subprocess.run(['docker','network','rm',network],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
