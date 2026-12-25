@@ -43,7 +43,9 @@ describe('ContentDetail generateMetadata', () => {
     const params = Promise.resolve({ type: 'movie', tmdbId: '550' });
     const metadata = await generateMetadata({ params });
 
-    expect(metadata.title).toBe('파이트 클럽');
+    expect(metadata.title).toBe('파이트 클럽 (1999) 정보');
+    // 공유 미리보기는 검색용 문구를 쓰지 않는다.
+    expect(metadata.openGraph?.title).toBe('파이트 클럽');
     expect(metadata.robots).toBeUndefined();
   });
 
@@ -72,7 +74,7 @@ describe('ContentDetail generateMetadata', () => {
     const params = Promise.resolve({ type: 'movie', tmdbId: '999' });
     const metadata = await generateMetadata({ params });
 
-    expect(metadata.title).toBe('성인 콘텐츠');
+    expect(metadata.title).toBe('성인 콘텐츠 (2026) 정보');
     expect(metadata.robots).toEqual({ index: false, follow: false });
   });
 
@@ -121,7 +123,7 @@ describe('ContentDetail generateMetadata', () => {
     const params = Promise.resolve({ type: 'tv', tmdbId: '1001' });
     const metadata = await generateMetadata({ params });
 
-    expect(metadata.description).toBe('빈 줄거리 작품 상세 정보');
+    expect(metadata.description).toBe('빈 줄거리 작품 상세 정보.');
     expect(metadata.openGraph?.description).toBe(
       '빈 줄거리 작품 상세 정보',
     );
@@ -162,6 +164,31 @@ describe('ContentDetail generateMetadata', () => {
     expect(metadata.twitter?.images).toEqual([
       'https://image.tmdb.org/t/p/w1280/backdrop.jpg',
     ]);
+  });
+
+  it('리뷰 통계를 못 불러와도 작품 정보로 메타데이터를 만들어야 한다', async () => {
+    const detail = {
+      id: 6,
+      title: '기생충',
+      releaseDate: '2019-05-30',
+      voteAverage: 8.5,
+      voteCount: 20000,
+      watchProviders: null,
+    };
+    const params = Promise.resolve({ type: 'movie', tmdbId: '496243' });
+
+    mockFetchApi
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({ averageRating: 4.5, reviewCount: 3 });
+    const withStats = await generateMetadata({ params });
+    expect(withStats.description).toContain('filmott 리뷰 3개');
+
+    mockFetchApi
+      .mockResolvedValueOnce(detail)
+      .mockRejectedValueOnce(new Error('stats failure'));
+    const withoutStats = await generateMetadata({ params });
+    expect(withoutStats.title).toBe('기생충 (2019) 정보와 평점');
+    expect(withoutStats.description).not.toContain('리뷰');
   });
 
   it('fetchApi 실패 시 기본 메타데이터를 반환해야 한다', async () => {

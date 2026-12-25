@@ -20,7 +20,10 @@ import type {
 import type { ReviewsResponse, ContentStats } from '@/types/review';
 import WatchProviders from '@/components/content/WatchProviders';
 import { serializeJsonLd } from '@/lib/json-ld';
-import { contentMetadataDescription } from '@/lib/search-index';
+import {
+  contentMetadataDescription,
+  contentSearchMetadata,
+} from '@/lib/search-index';
 
 interface ContentDetailPageProps {
   params: Promise<{
@@ -104,9 +107,10 @@ export async function generateMetadata({
       content.title,
       content.overview,
     );
+    // 리뷰 수는 검색 문구에만 쓰므로 실패해도 나머지 정보는 내보낸다.
+    const stats = await fetchReviewStats(content.id).catch(() => null);
     const metadata: Metadata = {
-      title: content.title,
-      description,
+      ...contentSearchMetadata(content, stats),
       alternates: {
         canonical: `/contents/${type}/${tmdbId}`,
       },
@@ -198,6 +202,15 @@ export function createTmdbAggregateRating(
   };
 }
 
+function fetchReviewStats(contentId: number): Promise<ContentStats> {
+  return fetchApi<ContentStats>(`/reviews/${contentId}/stats`, {
+    next: {
+      revalidate: CONTENT_DETAIL_REVALIDATE_SECONDS,
+      tags: [contentReviewsCacheTag(contentId)],
+    },
+  });
+}
+
 export async function fetchReviewsSectionData(contentId: number): Promise<{
   reviewsData: ReviewsResponse;
   stats: ContentStats;
@@ -212,15 +225,7 @@ export async function fetchReviewsSectionData(contentId: number): Promise<{
         },
       },
     ),
-    fetchApi<ContentStats>(
-      `/reviews/${contentId}/stats`,
-      {
-        next: {
-          revalidate: CONTENT_DETAIL_REVALIDATE_SECONDS,
-          tags: [contentReviewsCacheTag(contentId)],
-        },
-      },
-    ),
+    fetchReviewStats(contentId),
   ]);
 
   return { reviewsData, stats };
