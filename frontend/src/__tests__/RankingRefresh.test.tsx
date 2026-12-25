@@ -24,7 +24,7 @@ describe('RankingRefresh', () => {
     vi.useRealTimers();
   });
 
-  it('4개 카테고리 버튼을 렌더링해야 한다', () => {
+  it('5개 카테고리 버튼을 렌더링해야 한다', () => {
     render(<RankingRefresh />);
 
     expect(screen.getByText('일별 박스오피스')).toBeInTheDocument();
@@ -57,6 +57,20 @@ describe('RankingRefresh', () => {
     await waitFor(() => {
       expect(screen.getByText('갱신 완료')).toBeInTheDocument();
     });
+  });
+
+  it.each([
+    [{ running: true }, '수집 중입니다. 1분쯤 뒤 홈에 반영됩니다.'],
+    [{ saved: 3, failedLists: ['upcoming'] }, '목록 1개는 갱신하지 못했습니다.'],
+    [{ saved: 90, failedLists: [] }, '갱신 완료'],
+  ])('OTT 인기작 갱신 결과 %o를 구분해 알려야 한다', async (data, message) => {
+    mockPost.mockResolvedValue({ data });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    render(<RankingRefresh />);
+    await user.click(screen.getByText('OTT 인기작·공개 예정작'));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it('실패 시 에러 메시지를 표시해야 한다', async () => {
@@ -102,6 +116,11 @@ describe('RankingRefresh', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
     render(<RankingRefresh />);
+
+    await user.click(screen.getByText('OTT 인기작·공개 예정작'));
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith('/highlights/refresh');
+    });
 
     await user.click(screen.getByText('일별 박스오피스'));
     await waitFor(() => {

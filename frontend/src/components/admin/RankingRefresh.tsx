@@ -10,12 +10,27 @@ interface CategoryConfig {
   label: string;
 }
 
+const HIGHLIGHTS_KEY = 'streaming-highlights';
+
 const CATEGORIES: CategoryConfig[] = [
+  { key: HIGHLIGHTS_KEY, label: 'OTT 인기작·공개 예정작' },
   { key: 'daily-box-office', label: '일별 박스오피스' },
   { key: 'weekly-box-office', label: '주간 박스오피스' },
   { key: 'trending-all-day', label: '트렌딩 일간' },
   { key: 'trending-all-week', label: '트렌딩 주간' },
 ];
+
+/** OTT 인기작 갱신만 running·failedLists를 돌려준다. */
+interface RefreshResult {
+  running?: boolean;
+  failedLists?: string[];
+}
+
+function resultMessage({ running, failedLists }: RefreshResult): string {
+  if (running) return '수집 중입니다. 1분쯤 뒤 홈에 반영됩니다.';
+  if (failedLists?.length) return `목록 ${failedLists.length}개는 갱신하지 못했습니다.`;
+  return '갱신 완료';
+}
 
 type ButtonStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -36,10 +51,14 @@ export default function RankingRefresh() {
     }));
 
     try {
-      await api.post(`/rankings/refresh/${category}`);
+      const { data } = await api.post<RefreshResult>(
+        category === HIGHLIGHTS_KEY
+          ? '/highlights/refresh'
+          : `/rankings/refresh/${category}`,
+      );
       setStates((prev) => ({
         ...prev,
-        [category]: { status: 'success', message: '갱신 완료' },
+        [category]: { status: 'success', message: resultMessage(data) },
       }));
       // 3초 후 idle로 복원
       setTimeout(() => {

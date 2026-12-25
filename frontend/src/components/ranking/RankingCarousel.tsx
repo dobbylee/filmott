@@ -34,7 +34,7 @@ export default function RankingCarousel({ title, items, tabs }: RankingCarouselP
   return (
     <section className="relative group/carousel">
       <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
 
           {tabs && (

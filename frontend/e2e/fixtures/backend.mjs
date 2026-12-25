@@ -116,8 +116,37 @@ const server = createServer((request, response) => {
     return;
   }
 
-  if (request.method === 'GET' && url.pathname === '/api/rankings') {
-    sendJson(response, 200, []);
+  if (request.method === 'GET' && url.pathname === '/api/highlights') {
+    const content = (id, title, contentType) => ({
+      id,
+      tmdbId: 800000 + id,
+      contentType,
+      title,
+      posterUrl: null,
+      releaseDate: '2026-01-01',
+      voteAverage: 8,
+      genres: [],
+    });
+    sendJson(response, 200, {
+      popular: [
+        {
+          service: { id: 'netflix', name: '넷플릭스' },
+          contents: [content(1, 'Fixture 넷플릭스 인기작', 'tv')],
+        },
+        {
+          service: { id: 'disney_plus', name: '디즈니+' },
+          contents: [content(2, 'Fixture 디즈니 인기작', 'movie')],
+        },
+      ],
+      upcoming: [
+        {
+          serviceName: '넷플릭스',
+          releaseDate: '2027-01-05',
+          season: 3,
+          content: content(3, 'Fixture 예정작', 'tv'),
+        },
+      ],
+    });
     return;
   }
 

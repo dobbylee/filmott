@@ -1,11 +1,13 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { fetchApi } from '@/lib/fetcher';
-import RankingCarousel from '@/components/ranking/RankingCarousel';
+import HighlightSections, {
+  POPULAR_TITLE,
+  type Highlights,
+} from '@/components/home/HighlightSections';
 import RecentReviewItem from '@/components/review/RecentReviewItem';
 import OttHubLinks from '@/components/home/OttHubLinks';
 import ChatSection from '@/components/chat/ChatSection';
-import type { RankingItem } from '@/components/ranking/RankingCard';
 import type { Review } from '@/types/review';
 import SectionError from '@/components/common/SectionError';
 
@@ -17,14 +19,8 @@ export const metadata: Metadata = {
 
 /* ---- Data Fetchers ---- */
 
-async function fetchBoxOffice(category: 'daily-box-office' | 'weekly-box-office'): Promise<RankingItem[]> {
-  return fetchApi<RankingItem[]>(`/rankings?source=kobis&category=${category}&limit=10`, {
-    next: { revalidate: 21600, tags: ['rankings'] },
-  });
-}
-
-async function fetchTrending(category: 'trending-all-day' | 'trending-all-week'): Promise<RankingItem[]> {
-  return fetchApi<RankingItem[]>(`/rankings?source=tmdb&category=${category}&limit=20`, {
+async function fetchHighlights(): Promise<Highlights> {
+  return fetchApi<Highlights>('/highlights', {
     next: { revalidate: 21600, tags: ['rankings'] },
   });
 }
@@ -37,52 +33,15 @@ async function fetchRecentReviews(): Promise<Review[]> {
 
 /* ---- Sections ---- */
 
-async function BoxOfficeSection() {
-  const boxOffice = await Promise.all([
-    fetchBoxOffice('daily-box-office'),
-    fetchBoxOffice('weekly-box-office'),
-  ])
-    .then(([daily, weekly]) => ({ daily, weekly }))
-    .catch(() => null);
+async function HighlightsSection() {
+  const highlights = await fetchHighlights().catch(() => null);
 
-  if (!boxOffice) {
-    return <SectionError title="박스오피스" />;
+  if (!highlights) {
+    return <SectionError title={POPULAR_TITLE} />;
   }
 
-  return (
-    <RankingCarousel
-      title="박스오피스"
-      tabs={[
-        { label: '일간', items: boxOffice.daily },
-        { label: '주간', items: boxOffice.weekly },
-      ]}
-    />
-  );
+  return <HighlightSections highlights={highlights} />;
 }
-
-async function TrendingSection() {
-  const trending = await Promise.all([
-    fetchTrending('trending-all-day'),
-    fetchTrending('trending-all-week'),
-  ])
-    .then(([day, week]) => ({ day, week }))
-    .catch(() => null);
-
-  if (!trending) {
-    return <SectionError title="지금 뜨는 작품" />;
-  }
-
-  return (
-    <RankingCarousel
-      title="지금 뜨는 작품"
-      tabs={[
-        { label: '일간', items: trending.day },
-        { label: '주간', items: trending.week },
-      ]}
-    />
-  );
-}
-
 
 async function RecentReviewsSection() {
   const reviews = await fetchRecentReviews().catch(() => null);
@@ -142,12 +101,8 @@ export default function HomePage() {
     <div className="mx-auto w-full max-w-7xl px-4 space-y-12 pt-8 pb-20">
       <ChatSection />
 
-      <Suspense fallback={<SectionSkeleton title="박스오피스" />}>
-        <BoxOfficeSection />
-      </Suspense>
-
-      <Suspense fallback={<SectionSkeleton title="지금 뜨는 작품" />}>
-        <TrendingSection />
+      <Suspense fallback={<SectionSkeleton title={POPULAR_TITLE} />}>
+        <HighlightsSection />
       </Suspense>
 
       <OttHubLinks />

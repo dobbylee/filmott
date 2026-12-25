@@ -64,7 +64,7 @@ export default function TermsPage() {
             <li>별점 평가 및 한줄평 작성</li>
             <li>리뷰에 대한 댓글 및 좋아요</li>
             <li>감상 기록 관리 (감상한 작품, 감상할 작품)</li>
-            <li>박스오피스 및 OTT 순위 조회</li>
+            <li>OTT 인기작 및 공개 예정작 조회</li>
           </ul>
         </section>
 
@@ -117,7 +117,7 @@ export default function TermsPage() {
           <ol className="list-decimal pl-5 space-y-1">
             <li>서비스에서 제공하는 영화/시리즈 정보는 <strong className="text-white/90">TMDB(The Movie Database)</strong>와 <strong className="text-white/90">KOBIS(영화진흥위원회)</strong>의 데이터를 기반으로 합니다.</li>
             <li>외부 데이터의 <strong className="text-white/90">정확성, 완전성, 최신성을 보장하지 않습니다.</strong></li>
-            <li>OTT 제공 현황, 박스오피스 순위 등은 외부 API에서 제공하는 정보이며, 실제와 차이가 있을 수 있습니다.</li>
+            <li>OTT 제공 현황, 인기작, 공개 예정일 등은 외부 API에서 제공하는 정보이며, 실제와 차이가 있을 수 있습니다.</li>
             <li><strong className="text-white/90">AI 추천은 참고용이며</strong>, 추천 결과의 정확성이나 적합성을 보장하지 않습니다. AI가 생성한 응답에는 부정확한 정보가 포함될 수 있습니다.</li>
             <li>회원 간 분쟁에 대해 서비스는 개입 의무를 지지 않으나, 원만한 해결을 위해 협조할 수 있습니다.</li>
           </ol>
