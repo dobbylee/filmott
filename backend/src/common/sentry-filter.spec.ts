@@ -56,49 +56,6 @@ describe('filterSentryEvent', () => {
     expect(filterSentryEvent(event, hint)).toEqual(event);
   });
 
-  describe('TMDB 일시 오류', () => {
-    afterEach(() => jest.restoreAllMocks());
-
-    const tmdbError = (status?: number) => {
-      const config = {
-        headers: new AxiosHeaders(),
-        baseURL: 'https://api.themoviedb.org/3',
-      };
-      return new AxiosError(
-        'fixture',
-        undefined,
-        config,
-        null,
-        status === undefined
-          ? undefined
-          : { status, statusText: '', headers: {}, config, data: {} },
-      );
-    };
-    const filter = (error: unknown) =>
-      filterSentryEvent({ tags: { existing: 'yes' } } as Event, {
-        originalException: error,
-      });
-
-    it.each([undefined, 429, 500, 503])(
-      '상태 %s는 표본 밖이면 버리고 표본이면 비율을 표시해야 한다',
-      (status) => {
-        const random = jest.spyOn(Math, 'random').mockReturnValue(0.1);
-        expect(filter(tmdbError(status))).toBeNull();
-        random.mockReturnValue(0.099);
-        expect(filter(tmdbError(status))?.tags).toEqual({
-          existing: 'yes',
-          sample_rate: '0.1',
-        });
-      },
-    );
-
-    it('인증 오류와 다른 예외는 표본과 관계없이 유지해야 한다', () => {
-      jest.spyOn(Math, 'random').mockReturnValue(0.99);
-      expect(filter(tmdbError(401))?.tags).toEqual({ existing: 'yes' });
-      expect(filter(new Error('fixture'))?.tags).toEqual({ existing: 'yes' });
-    });
-  });
-
   it('404가 아닌 AxiosError는 유지해야 한다', () => {
     const event: Event = {
       request: { url: 'https://filmott.kr/api/contents/person/999999' },

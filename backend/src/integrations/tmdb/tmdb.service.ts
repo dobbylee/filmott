@@ -1,7 +1,12 @@
-import { GatewayTimeoutException, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
-import { AxiosRequestConfig, isAxiosError } from 'axios';
+import { type AxiosError, AxiosRequestConfig, isAxiosError } from 'axios';
 import { firstValueFrom } from 'rxjs';
+import {
+  ExternalApiUnavailableException,
+  SanitizedExternalApiError,
+  summarizeExternalApiError,
+} from '../../common/external-api-error.util';
 
 export interface TmdbSearchResult {
   page: number;
@@ -105,12 +110,22 @@ export interface TmdbPersonCreditsResult {
 const TMDB_RETRY_COUNT = 1;
 const TMDB_RETRY_DELAY_MS = 250;
 
-export function isTmdbConnectionResetError(error: unknown): boolean {
-  return isAxiosError(error) && error.code === 'ECONNRESET';
+/** TMDB가 404로 답했다. 연결 실패나 일시 오류에는 쓰지 않는다. */
+export class TmdbNotFoundError extends SanitizedExternalApiError {
+  constructor(path: string) {
+    super({
+      service: 'TMDB',
+      endpointPath: path,
+      status: 404,
+      message: 'TMDB에 없는 항목입니다.',
+    });
+    this.name = 'TmdbNotFoundError';
+  }
 }
 
-export function isTmdbNotFoundError(error: unknown): boolean {
-  return isAxiosError(error) && error.response?.status === 404;
+function isTimeout(error: AxiosError): boolean {
+  // ECONNABORTED: 요청 전체 제한 초과. ETIMEDOUT: 연결 단계 시간 초과.
+  return error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
 }
 
 function sleep(ms: number): Promise<void> {
@@ -123,59 +138,69 @@ export class TmdbService {
 
   constructor(private readonly httpService: HttpService) {}
 
-  private isTimeoutError(error: unknown): boolean {
-    return isAxiosError(error) && error.code === 'ECONNABORTED';
-  }
-
-  private async getWithTransientRetry<T>(
+  /**
+   * TMDB 요청의 유일한 통로. 응답을 끝까지 받지 못했거나 5xx면 한 번 다시 시도한다.
+   * AxiosError에는 API 키가 든 요청 header가 있으므로 밖으로 던지지 않는다.
+   * - 404: TmdbNotFoundError
+   * - 일시 오류(연결 실패·본문 도중 끊김·429·5xx): ExternalApiUnavailableException(504 또는 502)
+   * - 그 밖(401·400 등 설정이나 요청의 잘못): SanitizedExternalApiError. 500이 되어 Sentry에 남는다.
+   */
+  private async request<T>(
     path: string,
-    config: AxiosRequestConfig | undefined,
-    context: string,
+    config?: AxiosRequestConfig,
   ): Promise<T> {
-    let lastError: unknown;
+    const signal = config?.signal as AbortSignal | undefined;
 
-    for (let attempt = 0; attempt <= TMDB_RETRY_COUNT; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       try {
         const { data } = await firstValueFrom(
           this.httpService.get<T>(path, config),
         );
         return data;
       } catch (error) {
-        lastError = error;
+        signal?.throwIfAborted();
+        if (!isAxiosError(error)) throw error;
 
-        const retryReason = this.isTimeoutError(error)
-          ? '타임아웃'
-          : isTmdbConnectionResetError(error)
-            ? '연결 재설정'
-            : null;
+        const status = error.response?.status;
+        if (status === 404) throw new TmdbNotFoundError(path);
 
-        if (retryReason && attempt < TMDB_RETRY_COUNT) {
+        const summary = summarizeExternalApiError('TMDB', error, path);
+        const reason = `${path} ${status ?? '응답 없음'} ${error.code ?? ''}`;
+        // 본문을 받다가 끊기면 status가 200인 오류가 온다. 4xx만 다시 불러도 같은 결과다.
+        const canRetry = status === undefined || status < 400 || status >= 500;
+        if (canRetry && attempt < TMDB_RETRY_COUNT) {
           this.logger.warn(
-            `TMDB ${context} ${retryReason}, ${TMDB_RETRY_DELAY_MS}ms 후 재시도`,
+            `TMDB 요청 실패, ${TMDB_RETRY_DELAY_MS}ms 후 재시도: ${reason}`,
           );
           await sleep(TMDB_RETRY_DELAY_MS);
+          signal?.throwIfAborted();
           continue;
         }
 
-        break;
+        this.logger.warn(`TMDB 요청 실패: ${reason}`);
+        if (isTimeout(error)) {
+          throw new ExternalApiUnavailableException(
+            'TMDB 응답 시간이 초과되었습니다.',
+            504,
+            summary,
+          );
+        }
+        if (canRetry || status === 429) {
+          throw new ExternalApiUnavailableException(
+            'TMDB에 일시적으로 연결할 수 없습니다.',
+            502,
+            summary,
+          );
+        }
+        throw new SanitizedExternalApiError(summary);
       }
     }
-
-    if (this.isTimeoutError(lastError)) {
-      throw new GatewayTimeoutException(
-        `TMDB ${context} 응답 시간이 초과되었습니다.`,
-      );
-    }
-
-    throw lastError;
   }
 
   async searchMulti(query: string, page = 1): Promise<TmdbSearchResult> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbSearchResult>('/search/multi', {
-        params: { query, page, language: 'ko-KR', region: 'KR' },
-      }),
-    );
+    const data = await this.request<TmdbSearchResult>('/search/multi', {
+      params: { query, page, language: 'ko-KR', region: 'KR' },
+    });
     // movie/tv/person 필터링 (기타 media_type 제외)
     data.results = data.results.filter(
       (item) =>
@@ -192,18 +217,16 @@ export class TmdbService {
     page = 1,
     signal?: AbortSignal,
   ): Promise<TmdbSearchResult> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbSearchResult>(`/search/${type}`, {
-        params: {
-          query,
-          page,
-          language: 'ko-KR',
-          region: 'KR',
-          include_adult: false,
-        },
-        signal,
-      }),
-    );
+    const data = await this.request<TmdbSearchResult>(`/search/${type}`, {
+      params: {
+        query,
+        page,
+        language: 'ko-KR',
+        region: 'KR',
+        include_adult: false,
+      },
+      signal,
+    });
     // media_type 주입 (search/{type}은 media_type을 반환하지 않음)
     data.results = data.results.map((item) => ({
       ...item,
@@ -217,80 +240,58 @@ export class TmdbService {
     type: 'movie' | 'tv',
     signal?: AbortSignal,
   ): Promise<TmdbItem> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbItem>(`/${type}/${tmdbId}`, {
-        params: {
-          language: 'ko-KR',
-          append_to_response: 'credits,watch/providers',
-        },
-        signal,
-      }),
-    );
-    return data;
+    return this.request<TmdbItem>(`/${type}/${tmdbId}`, {
+      params: {
+        language: 'ko-KR',
+        append_to_response: 'credits,watch/providers',
+      },
+      signal,
+    });
   }
 
   async getPopular(type: 'movie' | 'tv', page = 1): Promise<TmdbSearchResult> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbSearchResult>(`/${type}/popular`, {
-        params: { page, language: 'ko-KR', region: 'KR', include_adult: false },
-      }),
-    );
-    return data;
+    return this.request<TmdbSearchResult>(`/${type}/popular`, {
+      params: { page, language: 'ko-KR', region: 'KR', include_adult: false },
+    });
   }
 
   async getNowPlaying(page = 1): Promise<TmdbSearchResult> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbSearchResult>('/movie/now_playing', {
-        params: { page, language: 'ko-KR', region: 'KR', include_adult: false },
-      }),
-    );
-    return data;
+    return this.request<TmdbSearchResult>('/movie/now_playing', {
+      params: { page, language: 'ko-KR', region: 'KR', include_adult: false },
+    });
   }
 
   async getTrending(
     type: 'movie' | 'tv' | 'all',
     timeWindow: 'day' | 'week' = 'day',
   ): Promise<TmdbSearchResult> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbSearchResult>(
-        `/trending/${type}/${timeWindow}`,
-        {
-          params: { language: 'ko-KR', include_adult: false },
-        },
-      ),
-    );
-    return data;
+    return this.request<TmdbSearchResult>(`/trending/${type}/${timeWindow}`, {
+      params: { language: 'ko-KR', include_adult: false },
+    });
   }
 
   async getWatchProviders(
     tmdbId: number,
     type: 'movie' | 'tv',
   ): Promise<TmdbWatchProviderCountry | null> {
-    const { data } = await firstValueFrom(
-      this.httpService.get<{ results?: { KR?: TmdbWatchProviderCountry } }>(
-        `/${type}/${tmdbId}/watch/providers`,
-      ),
-    );
+    const data = await this.request<{
+      results?: { KR?: TmdbWatchProviderCountry };
+    }>(`/${type}/${tmdbId}/watch/providers`);
     return data.results?.KR ?? null;
   }
 
   async getPersonDetail(personId: number): Promise<TmdbPersonDetail> {
-    return this.getWithTransientRetry<TmdbPersonDetail>(
-      `/person/${personId}`,
-      {
-        params: { language: 'ko-KR' },
-      },
-      `person/${personId}`,
-    );
+    return this.request<TmdbPersonDetail>(`/person/${personId}`, {
+      params: { language: 'ko-KR' },
+    });
   }
 
   async getPersonCredits(personId: number): Promise<TmdbPersonCreditsResult> {
-    return this.getWithTransientRetry<TmdbPersonCreditsResult>(
+    return this.request<TmdbPersonCreditsResult>(
       `/person/${personId}/combined_credits`,
       {
         params: { language: 'ko-KR' },
       },
-      `person/${personId}/combined_credits`,
     );
   }
 
@@ -357,9 +358,6 @@ export class TmdbService {
       }
     }
 
-    const { data } = await firstValueFrom(
-      this.httpService.get<TmdbSearchResult>(`/discover/${type}`, { params }),
-    );
-    return data;
+    return this.request<TmdbSearchResult>(`/discover/${type}`, { params });
   }
 }

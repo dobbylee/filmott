@@ -5,15 +5,21 @@ import { ContentCatalogService } from './services/content-catalog.service';
 import { ContentIndexingService } from './services/content-indexing.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import {
-  BadRequestException,
-  GatewayTimeoutException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ExternalApiUnavailableException } from '../common/external-api-error.util';
 import { Content } from './content.entity';
-import { TmdbService } from '../integrations/tmdb/tmdb.service';
+import {
+  TmdbNotFoundError,
+  TmdbService,
+} from '../integrations/tmdb/tmdb.service';
 import { RevalidateService } from '../integrations/frontend-cache/revalidate.service';
-import { AxiosError, AxiosHeaders } from 'axios';
+
+const unavailable = (status: 502 | 504) =>
+  new ExternalApiUnavailableException('TMDB 일시 오류', status, {
+    service: 'TMDB',
+    message: 'fixture',
+  });
+
 describe('콘텐츠 책임별 서비스 계약', () => {
   let catalogService: ContentCatalogService;
   let indexingService: ContentIndexingService;
@@ -60,26 +66,6 @@ describe('콘텐츠 책임별 서비스 계약', () => {
     revalidatePaths: jest.fn().mockResolvedValue(undefined),
   };
 
-  const makeConnectionResetError = () =>
-    new AxiosError('read ECONNRESET', 'ECONNRESET', {
-      headers: new AxiosHeaders(),
-    });
-
-  const makeTmdbResponseError = (status: number) =>
-    new AxiosError(
-      `Request failed with status code ${status}`,
-      status === 404 ? 'ERR_BAD_REQUEST' : 'ERR_BAD_RESPONSE',
-      { headers: new AxiosHeaders() },
-      null,
-      {
-        status,
-        statusText: status === 404 ? 'Not Found' : 'Internal Server Error',
-        headers: {},
-        config: { headers: new AxiosHeaders() },
-        data: {},
-      },
-    );
-
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -125,6 +111,21 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
       expect(result).toEqual(cachedContent);
       expect(mockTmdbService.getDetails).not.toHaveBeenCalled();
+    });
+
+    it('TMDB에 실제로 없는 작품은 404로, 일시 오류는 그대로 전달해야 한다', async () => {
+      const failure = unavailable(502);
+      mockContentRepo.findOne.mockResolvedValue(null);
+      mockTmdbService.getDetails
+        .mockRejectedValueOnce(new TmdbNotFoundError('/movie/404404'))
+        .mockRejectedValueOnce(failure);
+
+      await expect(
+        catalogService.findOrFetchByTmdbId(404404, 'movie'),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        catalogService.findOrFetchByTmdbId(404404, 'movie'),
+      ).rejects.toBe(failure);
     });
 
     it('DB에 없으면 TMDB에서 가져와 저장해야 한다', async () => {
@@ -575,7 +576,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
     it('최근 존재하지 않는 것으로 확인한 콘텐츠는 짧은 시간 동안 TMDB를 재호출하지 않아야 한다', async () => {
       mockContentRepo.findOne.mockResolvedValue(null);
-      mockTmdbService.getDetails.mockRejectedValueOnce(new Error('not found'));
+      mockTmdbService.getDetails.mockRejectedValueOnce(
+        new TmdbNotFoundError('/movie/404404'),
+      );
 
       await expect(
         catalogService.getContentDetail(404404, 'movie'),
@@ -585,6 +588,21 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       ).rejects.toThrow(NotFoundException);
 
       expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);
+    });
+
+    it('TMDB 일시 오류는 없는 콘텐츠로 답하거나 기억하지 않아야 한다', async () => {
+      const failure = unavailable(504);
+      mockContentRepo.findOne.mockResolvedValue(null);
+      mockTmdbService.getDetails.mockRejectedValue(failure);
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(
+          catalogService.getContentDetail(505505, 'movie'),
+        ).rejects.toBe(failure);
+      }
+
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(2);
+      expect(catalogService.missingDetailCacheSize()).toBe(0);
     });
   });
 
@@ -682,7 +700,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
     it('TMDB 인물 상세가 404이면 NotFoundException으로 변환해야 한다', async () => {
       mockTmdbService.getPersonDetail.mockRejectedValueOnce(
-        makeTmdbResponseError(404),
+        new TmdbNotFoundError('/person/1682487'),
       );
 
       await expect(personService.getPersonDetail(1682487)).rejects.toThrow(
@@ -690,8 +708,8 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       );
     });
 
-    it('TMDB 인물 상세의 404가 아닌 응답 오류는 그대로 유지해야 한다', async () => {
-      const error = makeTmdbResponseError(500);
+    it('TMDB 인물 상세의 일시 오류는 cache가 없으면 그대로 전달해야 한다', async () => {
+      const error = unavailable(502);
       mockTmdbService.getPersonDetail.mockRejectedValueOnce(error);
 
       await expect(personService.getPersonDetail(17419)).rejects.toBe(error);
@@ -721,9 +739,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = detailCache.get(17419);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonDetail.mockRejectedValueOnce(
-        new GatewayTimeoutException('TMDB person 응답 시간이 초과되었습니다.'),
-      );
+      mockTmdbService.getPersonDetail.mockRejectedValueOnce(unavailable(504));
 
       const result = await personService.getPersonDetail(17419);
 
@@ -731,7 +747,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       expect(mockTmdbService.getPersonDetail).toHaveBeenCalledTimes(2);
     });
 
-    it('연결 재설정이면 만료된 stale cache를 반환해야 한다', async () => {
+    it('연결 실패면 만료된 stale cache를 반환해야 한다', async () => {
       const personData = {
         id: 17419,
         name: 'Bryan Cranston',
@@ -755,9 +771,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = detailCache.get(17419);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonDetail.mockRejectedValueOnce(
-        makeConnectionResetError(),
-      );
+      mockTmdbService.getPersonDetail.mockRejectedValueOnce(unavailable(502));
 
       const result = await personService.getPersonDetail(17419);
 
@@ -769,7 +783,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
   describe('getPersonCredits', () => {
     it('TMDB 인물 크레딧이 404이면 NotFoundException으로 변환해야 한다', async () => {
       mockTmdbService.getPersonCredits.mockRejectedValueOnce(
-        makeTmdbResponseError(404),
+        new TmdbNotFoundError('/person/1682487'),
       );
 
       await expect(personService.getPersonCredits(1682487)).rejects.toThrow(
@@ -777,8 +791,8 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       );
     });
 
-    it('TMDB 인물 크레딧의 404가 아닌 응답 오류는 그대로 유지해야 한다', async () => {
-      const error = makeTmdbResponseError(500);
+    it('TMDB 인물 크레딧의 일시 오류는 cache가 없으면 그대로 전달해야 한다', async () => {
+      const error = unavailable(502);
       mockTmdbService.getPersonCredits.mockRejectedValueOnce(error);
 
       await expect(personService.getPersonCredits(17419)).rejects.toBe(error);
@@ -934,11 +948,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = creditsCache.get(100);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonCredits.mockRejectedValueOnce(
-        new GatewayTimeoutException(
-          'TMDB person/combined_credits 응답 시간이 초과되었습니다.',
-        ),
-      );
+      mockTmdbService.getPersonCredits.mockRejectedValueOnce(unavailable(504));
 
       const result = await personService.getPersonCredits(100);
 
@@ -947,7 +957,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       expect(mockTmdbService.getPersonCredits).toHaveBeenCalledTimes(2);
     });
 
-    it('크레딧 연결 재설정이면 만료된 stale cache를 사용해야 한다', async () => {
+    it('크레딧 연결 실패면 만료된 stale cache를 사용해야 한다', async () => {
       const creditsData = {
         cast: [
           {
@@ -976,9 +986,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = creditsCache.get(100);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonCredits.mockRejectedValueOnce(
-        makeConnectionResetError(),
-      );
+      mockTmdbService.getPersonCredits.mockRejectedValueOnce(unavailable(502));
 
       const result = await personService.getPersonCredits(100);
 

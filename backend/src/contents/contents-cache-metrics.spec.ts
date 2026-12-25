@@ -6,7 +6,10 @@ import { AdultContentService } from './services/adult-content.service';
 import { ContentCatalogService } from './services/content-catalog.service';
 import { ContentIndexingService } from './services/content-indexing.service';
 import { PersonCatalogService } from './services/person-catalog.service';
-import { TmdbService } from '../integrations/tmdb/tmdb.service';
+import {
+  TmdbNotFoundError,
+  TmdbService,
+} from '../integrations/tmdb/tmdb.service';
 import { RevalidateService } from '../integrations/frontend-cache/revalidate.service';
 import { CacheMetrics } from '../monitoring/cache-metrics';
 import { MetricsRegistry } from '../monitoring/metrics-registry';
@@ -129,7 +132,7 @@ describe('contents cache 크기 계측', () => {
 
   it('없는 작품 부정 cache는 만료 뒤에도 같은 키가 다시 조회되기 전까지 남아 있는 대로 세야 한다', async () => {
     contentRepo.findOne.mockResolvedValue(null);
-    tmdb.getDetails.mockRejectedValue(new Error('404'));
+    tmdb.getDetails.mockRejectedValue(new TmdbNotFoundError('/movie/1'));
     await expect(catalog.getContentDetail(1, 'movie')).rejects.toThrow();
     await expect(catalog.getContentDetail(2, 'tv')).rejects.toThrow();
     expect(await entries('content_missing_detail')).toBe(2);

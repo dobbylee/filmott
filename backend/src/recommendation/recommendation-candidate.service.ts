@@ -15,6 +15,8 @@ import type {
 
 const CHAT_RECOMMENDATION_LIMIT = 5;
 const CHAT_QUERY_STATEMENT_TIMEOUT_MS = 5_000;
+// 참조 작품은 없어도 답할 수 있는 보조 정보다. TMDB가 끊겼을 때 답변이 제목 수만큼 늦어지지 않게 한다.
+const REFERENCE_TMDB_BUDGET_MS = 5_000;
 
 const RERANK_WEIGHTS = {
   GENRE_MATCH: 0.25,
@@ -102,6 +104,8 @@ export class RecommendationCandidateService {
     signal?: AbortSignal,
   ): Promise<{ embedding: number[]; tmdbId: number } | null> {
     if (referenceTitles.length === 0 || signal?.aborted) return null;
+    // 모든 제목의 TMDB 조회가 함께 쓰는 시간이다. 사용자의 취소와는 구분한다.
+    const tmdbBudget = AbortSignal.timeout(REFERENCE_TMDB_BUDGET_MS);
 
     for (const title of referenceTitles) {
       if (signal?.aborted) return null;
@@ -109,12 +113,19 @@ export class RecommendationCandidateService {
         const dbResult = await this.resolveReferenceEmbeddingFromDb(title);
         if (signal?.aborted) return null;
         if (dbResult) return dbResult;
+        if (tmdbBudget.aborted) continue;
 
         const tmdbResult = await this.resolveReferenceEmbeddingFromTmdb(
           title,
+          tmdbBudget,
           signal,
         );
         if (signal?.aborted) return null;
+        if (!tmdbResult && tmdbBudget.aborted) {
+          this.logger.warn(
+            `참조 작품 TMDB 조회가 ${REFERENCE_TMDB_BUDGET_MS}ms를 넘어 DB에서만 찾습니다.`,
+          );
+        }
         if (tmdbResult) return tmdbResult;
       } catch (error) {
         if (signal?.aborted) return null;
@@ -262,15 +273,18 @@ export class RecommendationCandidateService {
 
   private async resolveReferenceEmbeddingFromTmdb(
     title: string,
+    tmdbBudget: AbortSignal,
     signal?: AbortSignal,
   ): Promise<{ embedding: number[]; tmdbId: number } | null> {
-    const signalArgs: [] | [AbortSignal] = signal ? [signal] : [];
+    const tmdbSignal = signal
+      ? AbortSignal.any([signal, tmdbBudget])
+      : tmdbBudget;
     const [movieResult, tvResult] = await Promise.all([
       this.contentDiscoveryService
-        .searchContents(title, 'movie', 1, ...signalArgs)
+        .searchContents(title, 'movie', 1, tmdbSignal)
         .catch(() => null),
       this.contentDiscoveryService
-        .searchContents(title, 'tv', 1, ...signalArgs)
+        .searchContents(title, 'tv', 1, tmdbSignal)
         .catch(() => null),
     ]);
     if (signal?.aborted) return null;
@@ -288,7 +302,7 @@ export class RecommendationCandidateService {
     const content = await this.contentCatalogService.findOrFetchByTmdbId(
       firstMatch.id,
       firstMatch.type,
-      ...signalArgs,
+      tmdbSignal,
     );
     if (signal?.aborted) return null;
     const metadata = signal

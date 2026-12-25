@@ -1,9 +1,15 @@
+import { inspect } from 'node:util';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HttpService } from '@nestjs/axios';
 import { of, throwError } from 'rxjs';
-import { TmdbService } from './tmdb.service';
+import { TmdbNotFoundError, TmdbService } from './tmdb.service';
 import { AxiosError, AxiosResponse, AxiosHeaders } from 'axios';
-import { GatewayTimeoutException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
+import {
+  ExternalApiUnavailableException,
+  SanitizedExternalApiError,
+  summarizeExternalApiError,
+} from '../../common/external-api-error.util';
 
 describe('TmdbService', () => {
   let service: TmdbService;
@@ -292,12 +298,12 @@ describe('TmdbService', () => {
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     });
 
-    it('타임아웃이 반복되면 GatewayTimeoutException을 던져야 한다', async () => {
+    it('타임아웃이 반복되면 504를 던져야 한다', async () => {
       mockHttpService.get.mockReturnValue(throwError(() => makeTimeoutError()));
 
-      await expect(service.getPersonDetail(17419)).rejects.toThrow(
-        GatewayTimeoutException,
-      );
+      await expect(service.getPersonDetail(17419)).rejects.toMatchObject({
+        status: 504,
+      });
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     });
 
@@ -321,16 +327,14 @@ describe('TmdbService', () => {
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     });
 
-    it('연결 재설정이 반복되면 마지막 원본 오류를 던져야 한다', async () => {
-      const firstConnectionResetError = makeConnectionResetError();
-      const lastConnectionResetError = makeConnectionResetError();
-      mockHttpService.get
-        .mockReturnValueOnce(throwError(() => firstConnectionResetError))
-        .mockReturnValueOnce(throwError(() => lastConnectionResetError));
-
-      await expect(service.getPersonDetail(17419)).rejects.toBe(
-        lastConnectionResetError,
+    it('연결 재설정이 반복되면 502를 던져야 한다', async () => {
+      mockHttpService.get.mockReturnValue(
+        throwError(() => makeConnectionResetError()),
       );
+
+      await expect(service.getPersonDetail(17419)).rejects.toMatchObject({
+        status: 502,
+      });
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     });
   });
@@ -522,6 +526,155 @@ describe('TmdbService', () => {
           'release_date.lte': '2025-12-31',
         }),
       });
+    });
+  });
+
+  describe('요청 실패 처리', () => {
+    const SECRET = 'tmdb-secret-key';
+    // 실제 AxiosError처럼 API 키가 든 요청 설정을 함께 담는다.
+    const makeError = (code: string, status?: number) => {
+      const config = {
+        url: '/movie/123',
+        params: { query: '사용자 검색어' },
+        headers: new AxiosHeaders({ Authorization: `Bearer ${SECRET}` }),
+      };
+      return new AxiosError(
+        status
+          ? `Request failed with status code ${status}`
+          : `connect ${code}`,
+        code,
+        config,
+        undefined,
+        status
+          ? {
+              status,
+              statusText: '',
+              headers: {},
+              config,
+              data: {},
+            }
+          : undefined,
+      );
+    };
+    const failWith = (code: string, status?: number) =>
+      mockHttpService.get.mockReturnValue(
+        throwError(() => makeError(code, status)),
+      );
+    let warn: jest.SpyInstance;
+
+    beforeEach(() => {
+      mockHttpService.get.mockReset();
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
+
+    it.each([
+      ['연결 시간 초과', 'ETIMEDOUT', undefined, 504, 2],
+      ['요청 시간 초과', 'ECONNABORTED', undefined, 504, 2],
+      ['경로 없음', 'ENETUNREACH', undefined, 502, 2],
+      ['DNS 일시 실패', 'EAI_AGAIN', undefined, 502, 2],
+      ['본문 도중 끊김', 'ECONNRESET', 200, 502, 2],
+      ['TMDB 500', 'ERR_BAD_RESPONSE', 500, 502, 2],
+      ['TMDB 503', 'ERR_BAD_RESPONSE', 503, 502, 2],
+      ['요청 제한 429', 'ERR_BAD_REQUEST', 429, 502, 1],
+    ])(
+      '%s는 %s(%s) → HTTP %i로 바꾸고 %i번 호출해야 한다',
+      async (_name, code, status, expected, calls) => {
+        failWith(code, status);
+
+        const error: unknown = await service
+          .getDetails(123, 'movie')
+          .catch((reason: unknown) => reason);
+
+        expect(error).toBeInstanceOf(ExternalApiUnavailableException);
+        const unavailable = error as ExternalApiUnavailableException;
+        expect(unavailable.getStatus()).toBe(expected);
+        // 랭킹 동기화처럼 원인을 따로 보고하는 호출자가 쓰고, 응답 본문에는 나가지 않는다.
+        expect(summarizeExternalApiError('TMDB', error)).toMatchObject({
+          endpointPath: '/movie/123',
+          status,
+          code,
+        });
+        expect(JSON.stringify(unavailable.getResponse())).not.toContain(code);
+        expect(mockHttpService.get).toHaveBeenCalledTimes(calls);
+      },
+    );
+
+    it('404는 재시도하지 않고 없는 항목으로 구분해야 한다', async () => {
+      failWith('ERR_BAD_REQUEST', 404);
+
+      await expect(service.getDetails(123, 'movie')).rejects.toBeInstanceOf(
+        TmdbNotFoundError,
+      );
+      expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('키 오류처럼 우리 쪽 잘못은 일시 오류로 숨기지 않아야 한다', async () => {
+      failWith('ERR_BAD_REQUEST', 401);
+
+      const error: unknown = await service
+        .getDetails(123, 'movie')
+        .catch((reason: unknown) => reason);
+
+      expect(error).toBeInstanceOf(SanitizedExternalApiError);
+      expect(error).not.toBeInstanceOf(TmdbNotFoundError);
+      expect(error).toMatchObject({
+        summary: { service: 'TMDB', endpointPath: '/movie/123', status: 401 },
+      });
+      expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['ETIMEDOUT', undefined],
+      ['ERR_BAD_RESPONSE', 500],
+      ['ERR_BAD_REQUEST', 429],
+      ['ERR_BAD_REQUEST', 404],
+      ['ERR_BAD_REQUEST', 401],
+    ])(
+      '%s(%s) 오류와 로그에 API 키를 남기지 않아야 한다',
+      async (code, status) => {
+        failWith(code, status);
+
+        const error: unknown = await service
+          .searchByType('사용자 검색어', 'movie')
+          .catch((reason: unknown) => reason);
+
+        // Nest logger처럼 오류 객체를 끝까지 펼쳐 확인한다.
+        const printed = inspect([error, warn.mock.calls], {
+          depth: null,
+          showHidden: true,
+        });
+        expect(error).toBeInstanceOf(Error);
+        expect(printed).not.toContain(SECRET);
+        expect(printed).not.toContain('사용자 검색어');
+      },
+    );
+
+    it('요청한 쪽이 취소했으면 재시도하지 않고 중단으로 끝내야 한다', async () => {
+      const controller = new AbortController();
+      mockHttpService.get.mockImplementation(() => {
+        controller.abort();
+        return throwError(() => makeError('ERR_CANCELED'));
+      });
+
+      await expect(
+        service.getDetails(123, 'movie', controller.signal),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('재시도를 기다리는 동안 취소되면 다시 요청하지 않아야 한다', async () => {
+      const controller = new AbortController();
+      failWith('ETIMEDOUT');
+      setTimeout(() => controller.abort(), 20);
+
+      await expect(
+        service.getDetails(123, 'movie', controller.signal),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockHttpService.get).toHaveBeenCalledTimes(1);
     });
   });
 });

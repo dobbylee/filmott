@@ -13,7 +13,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Content } from '../content.entity';
-import { TmdbService, TmdbItem } from '../../integrations/tmdb/tmdb.service';
+import {
+  TmdbItem,
+  TmdbNotFoundError,
+  TmdbService,
+} from '../../integrations/tmdb/tmdb.service';
 import {
   TMDB_IMAGE_BASE,
   GENRE_NAME_MAP,
@@ -61,11 +65,14 @@ export class ContentCatalogService {
       return existing;
     }
 
-    const tmdbData = await this.tmdbService.getDetails(
-      tmdbId,
-      type,
-      ...signalArgs,
-    );
+    const tmdbData = await this.tmdbService
+      .getDetails(tmdbId, type, ...signalArgs)
+      .catch((error: unknown) => {
+        if (!(error instanceof TmdbNotFoundError)) throw error;
+        throw new NotFoundException(
+          `콘텐츠를 찾을 수 없습니다: ${type}/${tmdbId}`,
+        );
+      });
     signal?.throwIfAborted();
     return this.saveFromTmdb(tmdbData, type);
   }
@@ -145,10 +152,12 @@ export class ContentCatalogService {
     type: 'movie' | 'tv',
     rememberMissing: boolean,
   ) {
-    let tmdbData;
+    let tmdbData: TmdbItem;
     try {
       tmdbData = await this.tmdbService.getDetails(tmdbId, type);
-    } catch {
+    } catch (error) {
+      // 일시 오류를 없는 작품으로 답하거나 기억하지 않는다.
+      if (!(error instanceof TmdbNotFoundError)) throw error;
       if (rememberMissing) {
         this.rememberMissingDetail(tmdbId, type);
       }

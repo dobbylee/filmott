@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { isAxiosError } from 'axios';
 
 export interface ExternalApiErrorSummary {
@@ -13,6 +14,20 @@ export class SanitizedExternalApiError extends Error {
   constructor(public readonly summary: ExternalApiErrorSummary) {
     super(summary.message);
     this.name = 'SanitizedExternalApiError';
+  }
+}
+
+/**
+ * 외부 API의 일시 오류. 502나 504로 응답하고 원인은 summary로만 전달한다.
+ * summary는 응답 본문에 들어가지 않는다.
+ */
+export class ExternalApiUnavailableException extends HttpException {
+  constructor(
+    message: string,
+    status: 502 | 504,
+    public readonly summary: ExternalApiErrorSummary,
+  ) {
+    super(message, status);
   }
 }
 
@@ -74,7 +89,10 @@ export function summarizeExternalApiError(
   error: unknown,
   fallbackEndpointPath?: string,
 ): ExternalApiErrorSummary {
-  if (error instanceof SanitizedExternalApiError) {
+  if (
+    error instanceof SanitizedExternalApiError ||
+    error instanceof ExternalApiUnavailableException
+  ) {
     return { ...error.summary };
   }
 

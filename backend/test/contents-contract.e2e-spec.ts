@@ -1,3 +1,6 @@
+import { inspect } from 'node:util';
+import { Logger } from '@nestjs/common';
+import { getDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
@@ -58,6 +61,8 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
               data: {},
             },
           );
+        if (response === 'CONNECT_TIMEOUT')
+          throw new AxiosError('connect ETIMEDOUT', 'ETIMEDOUT', config);
         if (typeof response === 'function') return response();
         return structuredClone(response);
       },
@@ -263,6 +268,45 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
     }
     expect(harness.httpCalls).toHaveLength(1);
     expect(await db.getRepository(Content).count()).toBe(0);
+  });
+
+  it('TMDB 연결 실패는 504로 답하고 기억하지 않으며 회복되면 정상 응답해야 한다', async () => {
+    // 계약 앱은 logger를 끄므로 이 테스트에서만 출력 인자를 모은다.
+    const logs: unknown[] = [];
+    const collect = (...args: unknown[]) => void logs.push(args);
+    Logger.overrideLogger({ log: collect, warn: collect, error: collect });
+    const paths = {
+      '/movie/101': '/api/contents/movie/101',
+      '/person/7': '/api/contents/person/7',
+      '/person/7/combined_credits': '/api/contents/person/7/credits',
+    };
+    try {
+      for (const [tmdbPath, apiPath] of Object.entries(paths)) {
+        responses.set(tmdbPath, 'CONNECT_TIMEOUT');
+        const before = harness.httpCalls.length;
+        await request(harness.app.getHttpServer()).get(apiPath).expect(504);
+        expect(harness.httpCalls.length - before).toBe(2);
+        // 실제 요청에는 키가 실리므로 아래 로그 검사가 의미 있다.
+        expect(
+          String(harness.httpCalls.at(-1)?.headers.get('Authorization')),
+        ).toContain('contract-tmdb-key');
+      }
+    } finally {
+      Logger.overrideLogger(false);
+    }
+    const printed = inspect(logs, { depth: null, showHidden: true });
+    expect(printed).toContain('TMDB 요청 실패: /person/7 ');
+    expect(printed).not.toContain('contract-tmdb-key');
+
+    responses.set('/movie/101', movie);
+    await request(harness.app.getHttpServer())
+      .get('/api/contents/movie/101')
+      .expect(200);
+  });
+
+  it('외부 연결은 주소마다 Node 기본값 250ms보다 오래 기다려야 한다', () => {
+    // IPv6 경로가 없는 서버에서 250ms를 넘긴 IPv4 연결이 통째로 실패하던 문제의 회귀 검사.
+    expect(getDefaultAutoSelectFamilyAttemptTimeout()).toBe(2_500);
   });
 
   it('stale 상세는 즉시 반환하고 중복 갱신 없이 기존 adult 값을 보존해야 한다', async () => {

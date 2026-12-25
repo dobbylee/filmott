@@ -1,5 +1,4 @@
 import {
-  GatewayTimeoutException,
   Injectable,
   Logger,
   NotFoundException,
@@ -8,12 +7,12 @@ import {
 import { BackgroundTaskMetrics } from '../../monitoring/background-task-metrics';
 import { Cron } from '@nestjs/schedule';
 import {
-  isTmdbConnectionResetError,
-  isTmdbNotFoundError,
+  TmdbNotFoundError,
   TmdbService,
   TmdbPersonDetail,
   TmdbPersonCredit,
 } from '../../integrations/tmdb/tmdb.service';
+import { ExternalApiUnavailableException } from '../../common/external-api-error.util';
 import { AdultContentService } from './adult-content.service';
 import { PersonCache } from './person-cache';
 const PERSON_CACHE_TTL_MS = 72 * 60 * 60 * 1000;
@@ -55,13 +54,6 @@ export class PersonCatalogService {
     };
   }
 
-  private canUseStalePersonCache(error: unknown): boolean {
-    return (
-      error instanceof GatewayTimeoutException ||
-      isTmdbConnectionResetError(error)
-    );
-  }
-
   /**
    * 인물 상세 정보 (72시간 TTL 캐시)
    */
@@ -79,11 +71,11 @@ export class PersonCatalogService {
       });
       return data;
     } catch (error) {
-      if (isTmdbNotFoundError(error)) {
+      if (error instanceof TmdbNotFoundError) {
         throw new NotFoundException(`인물을 찾을 수 없습니다: ${personId}`);
       }
 
-      if (cached && this.canUseStalePersonCache(error)) {
+      if (cached && error instanceof ExternalApiUnavailableException) {
         this.logger.warn(
           `TMDB 인물 상세 일시적 요청 실패, stale cache 사용 (${personId})`,
         );
@@ -112,11 +104,11 @@ export class PersonCatalogService {
           expiresAt: Date.now() + PERSON_CACHE_TTL_MS,
         });
       } catch (error) {
-        if (isTmdbNotFoundError(error)) {
+        if (error instanceof TmdbNotFoundError) {
           throw new NotFoundException(`인물을 찾을 수 없습니다: ${personId}`);
         }
 
-        if (cached && this.canUseStalePersonCache(error)) {
+        if (cached && error instanceof ExternalApiUnavailableException) {
           this.logger.warn(
             `TMDB 인물 크레딧 일시적 요청 실패, stale cache 사용 (${personId})`,
           );

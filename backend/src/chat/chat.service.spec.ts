@@ -2987,6 +2987,53 @@ describe('ChatService', () => {
   });
 
   describe('resolveReferenceEmbedding 통합', () => {
+    it('TMDB가 응답하지 않으면 정해진 시간까지만 기다리고 남은 제목은 DB에서만 찾아야 한다', async () => {
+      const budget = new AbortController();
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const timeout = jest
+        .spyOn(AbortSignal, 'timeout')
+        .mockReturnValue(budget.signal);
+      const user = new AbortController();
+      mockDataSource.query.mockResolvedValue([]);
+      mockContentDiscoveryService.searchContents.mockImplementation(
+        (_title: string, _type: string, _page: number, signal: AbortSignal) =>
+          new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(new Error('끊김')));
+          }),
+      );
+      try {
+        const lookup = recommendationCandidateService.resolveReferenceEmbedding(
+          ['첫 작품', '둘째 작품', '셋째 작품'],
+          user.signal,
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+        budget.abort();
+
+        await expect(lookup).resolves.toBeNull();
+        expect(timeout).toHaveBeenCalledTimes(1);
+        expect(timeout).toHaveBeenCalledWith(5_000);
+        // 첫 제목의 영화·TV 검색 두 번뿐이고, DB 조회는 세 제목 모두 한다.
+        expect(
+          mockContentDiscoveryService.searchContents,
+        ).toHaveBeenCalledTimes(2);
+        const titles = mockDataSource.query.mock.calls.map((call) =>
+          JSON.stringify(call),
+        );
+        for (const title of ['첫', '둘째', '셋째'])
+          expect(titles.some((call) => call.includes(title))).toBe(true);
+        expect(user.signal.aborted).toBe(false);
+        expect(
+          warn.mock.calls.filter(([line]) => String(line).includes('5000ms')),
+        ).toHaveLength(1);
+      } finally {
+        warn.mockRestore();
+        timeout.mockRestore();
+        mockContentDiscoveryService.searchContents.mockReset();
+      }
+    });
+
     const setupForReferenceTest = () => {
       const emptyQb = {
         innerJoin: jest.fn().mockReturnThis(),
@@ -3115,19 +3162,25 @@ describe('ChatService', () => {
         '영야성하',
         'movie',
         1,
-        controller.signal,
+        expect.any(AbortSignal),
       );
       expect(mockContentDiscoveryService.searchContents).toHaveBeenCalledWith(
         '영야성하',
         'tv',
         1,
-        controller.signal,
+        expect.any(AbortSignal),
       );
 
       // findOrFetchByTmdbId + cacheContentMetadata 호출 확인
       expect(
         mockContentDiscoveryService.findOrFetchByTmdbId,
-      ).toHaveBeenCalledWith(12345, 'tv', controller.signal);
+      ).toHaveBeenCalledWith(12345, 'tv', expect.any(AbortSignal));
+      // 사용자가 끊으면 TMDB 조회에 넘긴 signal도 끊긴다.
+      const [, , , lookupSignal] = mockContentDiscoveryService.searchContents
+        .mock.calls[0] as [string, string, number, AbortSignal];
+      expect(lookupSignal.aborted).toBe(false);
+      controller.abort();
+      expect(lookupSignal.aborted).toBe(true);
       expect(mockMetadataService.cacheContentMetadata).toHaveBeenCalledWith(
         100,
         false,
