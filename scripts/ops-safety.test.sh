@@ -12,6 +12,10 @@ cleanup() {
     "${test_root}/backup.lock" \
     "${test_root}/verify.lock"
   rm -f "${test_root}"/backup-order-* 2>/dev/null || true
+  rm -f \
+    "${test_root}"/pgss/*.csv \
+    "${test_root}"/pgss/*.part \
+    "${test_root}/pgss-docker-args" 2>/dev/null || true
   rmdir \
     "${test_root}/init/certbot/conf/live/filmott.kr" \
     "${test_root}/init/certbot/conf/live" \
@@ -19,6 +23,8 @@ cleanup() {
     "${test_root}/init/certbot" \
     "${test_root}/init" \
     "${test_root}/backups" \
+    "${test_root}/pgss" \
+    "${test_root}/pgss-open" \
     "$test_root" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -142,6 +148,96 @@ if [ "$safe_name_status" -eq 0 ] ||
   exit 1
 fi
 
+pgss_dir="${test_root}/pgss"
+pgss_docker_args="${test_root}/pgss-docker-args"
+
+run_pgss_snapshot() (
+  local output_dir="$1"
+  local fail_pattern="$2"
+  shift 2
+
+  : > "$pgss_docker_args"
+  unset POSTGRES_CONTAINER PGSS_USER PGSS_DB
+  export PGSS_SNAPSHOT_DIR="$output_dir"
+  docker() {
+    printf '%s\n' "$*" >> "$pgss_docker_args"
+    if [ -n "$fail_pattern" ] && [[ "$*" == *"$fail_pattern"* ]]; then
+      return 99
+    fi
+    echo '__pgss_row__'
+  }
+  source "${repo_root}/scripts/export-pgss-snapshot.sh" "$@"
+) 2>&1
+
+pgss_files() {
+  find "$pgss_dir" -type f -name "$1" | wc -l | tr -d ' '
+}
+
+mkdir -m 755 "${test_root}/pgss-open"
+set +e
+pgss_option_output="$(run_pgss_snapshot "$pgss_dir" '' --reset)"
+pgss_option_status=$?
+pgss_option_args="$(<"$pgss_docker_args")"
+pgss_open_output="$(run_pgss_snapshot "${test_root}/pgss-open" '')"
+pgss_open_status=$?
+pgss_open_args="$(<"$pgss_docker_args")"
+pgss_failed_output="$(run_pgss_snapshot "$pgss_dir" 'pg_stat_statements(false)) TO STDOUT')"
+pgss_failed_status=$?
+pgss_failed_files="$(pgss_files '*')"
+pgss_default_output="$(run_pgss_snapshot "$pgss_dir" '')"
+pgss_default_status=$?
+pgss_default_args="$(<"$pgss_docker_args")"
+set -e
+
+if [ "$pgss_option_status" -eq 0 ] || [ -n "$pgss_option_args" ] ||
+  [[ "$pgss_option_output" != *'사용법'* ]]; then
+  echo 'pgss snapshot이 모르는 옵션을 DB 접속 전에 거부하지 않았습니다.' >&2
+  exit 1
+fi
+if [ "$pgss_open_status" -eq 0 ] || [ -n "$pgss_open_args" ] ||
+  [[ "$pgss_open_output" != *'권한이 700이어야 합니다'* ]]; then
+  echo 'pgss snapshot이 다른 사용자가 읽을 수 있는 디렉터리를 거부하지 않았습니다.' >&2
+  exit 1
+fi
+if [ "$pgss_failed_status" -eq 0 ] || [ "$pgss_failed_files" -ne 0 ]; then
+  echo "pgss snapshot이 실패한 뒤 불완전한 파일을 남겼습니다: ${pgss_failed_output}" >&2
+  exit 1
+fi
+if [ "$pgss_default_status" -ne 0 ] ||
+  [ "$(pgss_files 'pgss_*_meta.csv')" -ne 1 ] ||
+  [ "$(pgss_files 'pgss_*_stats.csv')" -ne 1 ] ||
+  [ "$(pgss_files '*')" -ne 2 ] ||
+  [[ "$pgss_default_output" == *'__pgss_row__'* ]]; then
+  echo "pgss snapshot 기본 실행이 meta·stats 파일만 만들지 않았습니다: ${pgss_default_output}" >&2
+  exit 1
+fi
+if [ -z "$(find "$pgss_dir" -maxdepth 0 -perm 700)" ] ||
+  [ -n "$(find "$pgss_dir" -type f ! -perm 600)" ]; then
+  echo 'pgss snapshot의 디렉터리 700·파일 600 권한이 지켜지지 않았습니다.' >&2
+  exit 1
+fi
+if [[ "$pgss_default_args" != *'filmott-postgres-1 psql '*'-U filmott_stats -d postgres '* ]] ||
+  [[ "$pgss_default_args" != *'default_transaction_read_only=on'* ]] ||
+  [[ "$pgss_default_args" != *'SELECT * FROM pg_stat_statements(false)'* ]] ||
+  [[ "$pgss_default_args" == *'pg_stat_statements(true)'* ]]; then
+  echo 'pgss snapshot 기본 실행이 최소 권한 role과 query text 제외 조회를 쓰지 않았습니다.' >&2
+  exit 1
+fi
+
+rm -f "$pgss_dir"/*.csv
+pgss_text_output="$(run_pgss_snapshot "$pgss_dir" '' --with-query-text)"
+if [ "$(pgss_files 'pgss_*_querytext.csv')" -ne 1 ] ||
+  [ "$(pgss_files '*')" -ne 3 ] ||
+  [ -n "$(find "$pgss_dir" -type f ! -perm 600)" ] ||
+  [[ "$pgss_text_output" == *'__pgss_row__'* ]]; then
+  echo 'pgss snapshot이 옵션으로 요청한 query text를 600 파일로만 저장하지 않았습니다.' >&2
+  exit 1
+fi
+if grep -qi 'reset *(' "${repo_root}/scripts/export-pgss-snapshot.sh"; then
+  echo 'pgss snapshot이 누적 통계를 초기화합니다.' >&2
+  exit 1
+fi
+
 docker() {
   echo '__docker_should_not_run__'
   return 99
@@ -205,6 +301,25 @@ if [ "$(grep -c 'logging: \*json-logging' "${repo_root}/docker-compose.prod.yml"
   echo 'Production Compose 장기 실행 서비스의 log rotation 상속 범위가 달라졌습니다.' >&2
   exit 1
 fi
+
+for required_fragment in \
+  $'      - -c\n      - shared_preload_libraries=pg_stat_statements\n' \
+  $'      - -c\n      - pg_stat_statements.max=10000\n' \
+  $'\n    stop_grace_period: 2m\n'; do
+  if [[ "$production_compose" != *"$required_fragment"* ]]; then
+    echo "Production PostgreSQL 쿼리 통계 설정이 누락됐습니다: ${required_fragment}" >&2
+    exit 1
+  fi
+done
+# command-line 값은 ALTER SYSTEM보다 우선하므로, 넣으면 재시작 없이 수집을 끌 수 없다.
+for forbidden_fragment in \
+  'pg_stat_statements.track' \
+  'track_io_timing'; do
+  if [[ "$production_compose" == *"$forbidden_fragment"* ]]; then
+    echo "Production PostgreSQL command에 넣지 않기로 한 설정이 있습니다: ${forbidden_fragment}" >&2
+    exit 1
+  fi
+done
 
 nginx_config="$(<"${repo_root}/nginx/nginx.conf")"
 bash "${repo_root}/scripts/nginx-checkout.test.sh"
