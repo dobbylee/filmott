@@ -75,6 +75,9 @@ export default function WatchProviders({ data, compact = false }: WatchProviders
             {renderProviderLogos(rentOrBuy)}
           </div>
         )}
+        <p className="text-[11px] text-muted-foreground">
+          OTT 정보 제공: JustWatch
+        </p>
       </div>
     );
   }

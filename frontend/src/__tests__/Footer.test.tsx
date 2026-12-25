@@ -27,6 +27,11 @@ describe('Footer', () => {
     render(<Footer />);
     expect(screen.getByText('TMDB')).toBeInTheDocument();
     expect(screen.getByText('KOBIS')).toBeInTheDocument();
+    // TMDB 약관: OTT 정보는 JustWatch를 밝히고, TMDB의 보증이 아님을 알려야 한다.
+    expect(screen.getByText('JustWatch')).toBeInTheDocument();
+    expect(
+      screen.getByText(/not endorsed, certified, or otherwise approved by TMDB/),
+    ).toBeInTheDocument();
   });
 
   it('저작권 정보를 표시한다', () => {

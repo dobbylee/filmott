@@ -133,7 +133,12 @@ export default function Footer() {
             <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">TMDB</a>
             {' '}및{' '}
             <a href="https://www.kobis.or.kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">KOBIS</a>
-            {' '}데이터를 활용합니다.
+            {' '}데이터를 활용하며, OTT 정보는{' '}
+            <a href="https://www.justwatch.com/kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">JustWatch</a>
+            가 제공합니다.
+          </p>
+          <p lang="en" className="mb-1 text-xs">
+            This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
           </p>
           <p>&copy; {new Date().getFullYear()} filmott. All rights reserved.</p>
         </div>
