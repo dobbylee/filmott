@@ -205,18 +205,16 @@ describe('RecommendationSearchService', () => {
       ]);
     });
 
-    it('필터 없으면 기본 조건(OTT 또는 한국 작품 또는 KOBIS)만 포함해야 한다', async () => {
+    it('필터 없으면 기본 조건(OTT 또는 한국 작품)만 포함해야 한다', async () => {
       mockDataSource.query.mockResolvedValue(fiveRows);
 
       await service.searchSimilar('테스트', 10, []);
 
       const query = mockDataSource.query.mock.calls[0][0] as string;
       expect(query).toContain(
-        "EXISTS (SELECT 1 FROM rankings r WHERE r.content_id = c.id AND r.source = 'kobis')",
+        "AND (c.watch_providers IS NOT NULL OR c.origin_country LIKE '%KR%')",
       );
-      expect(query).toContain(
-        'c.watch_providers IS NOT NULL OR c.origin_country LIKE',
-      );
+      expect(query).not.toContain('rankings');
       expect(query).not.toContain('content_type =');
       expect(query).not.toContain('release_date >=');
     });

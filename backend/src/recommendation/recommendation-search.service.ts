@@ -276,7 +276,7 @@ export class RecommendationSearchService {
 
     const popularityOnlyScore = `LEAST(LN(GREATEST(c.vote_count, 1) + 1) / 10.0, ${SCORE_WEIGHTS.POPULARITY_DEFAULT})`;
 
-    // Phase 2: CTE 제거 — content_metadata 기준 1순위 + KOBIS 2순위 + 캐시 콘텐츠 3순위
+    // 1순위 metadata가 있는 작품, 2순위 저장만 된 작품. 둘 다 한국에서 볼 수 있거나 한국 작품이어야 한다.
     const query = `
 SELECT * FROM (
   -- 1순위: content_metadata 기준 (임베딩 있는 9,633건)
@@ -294,44 +294,25 @@ SELECT * FROM (
    WHERE c.tmdb_id != ALL($1::int[])
      AND (c.adult IS NOT TRUE)
      AND c.poster_url IS NOT NULL
-     AND (c.origin_country LIKE '%KR%' OR c.watch_providers IS NOT NULL
-          OR EXISTS (SELECT 1 FROM rankings r WHERE r.content_id = c.id AND r.source = 'kobis'))
+     AND (c.origin_country LIKE '%KR%' OR c.watch_providers IS NOT NULL)
      ${dynamicConditions}
    ORDER BY score DESC
    LIMIT ${limitParam})
 
   UNION ALL
 
-  -- 2순위: KOBIS 랭킹 (content_metadata에 없는 것만)
+  -- 2순위: 상세 캐시에는 있지만 임베딩이 없는 콘텐츠
   (SELECT c.id AS content_id, c.tmdb_id, c.content_type, c.title, c.poster_url,
           c.genres, c.vote_average, c.vote_count, c.overview,
           c.director, c.origin_country,
-          NULL::text AS description, 2 AS priority, 0 AS score
-   FROM contents c
-   WHERE EXISTS (SELECT 1 FROM rankings r WHERE r.content_id = c.id AND r.source = 'kobis')
-     AND c.tmdb_id != ALL($1::int[])
-     AND (c.adult IS NOT TRUE)
-     AND c.poster_url IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM content_metadata cm2 WHERE cm2.content_id = c.id)
-     ${dynamicConditions}
-   ORDER BY c.vote_count DESC
-   LIMIT ${limitParam})
-
-  UNION ALL
-
-  -- 3순위: 상세 캐시에는 있지만 임베딩/KOBIS 랭킹에는 없는 콘텐츠
-  (SELECT c.id AS content_id, c.tmdb_id, c.content_type, c.title, c.poster_url,
-          c.genres, c.vote_average, c.vote_count, c.overview,
-          c.director, c.origin_country,
-          NULL::text AS description, 3 AS priority,
+          NULL::text AS description, 2 AS priority,
           ${popularityOnlyScore} AS score
    FROM contents c
    WHERE c.tmdb_id != ALL($1::int[])
      AND (c.adult IS NOT TRUE)
      AND c.poster_url IS NOT NULL
      AND (c.origin_country LIKE '%KR%' OR c.watch_providers IS NOT NULL)
-     AND NOT EXISTS (SELECT 1 FROM content_metadata cm3 WHERE cm3.content_id = c.id)
-     AND NOT EXISTS (SELECT 1 FROM rankings r3 WHERE r3.content_id = c.id AND r3.source = 'kobis')
+     AND NOT EXISTS (SELECT 1 FROM content_metadata cm2 WHERE cm2.content_id = c.id)
      ${dynamicConditions}
    ORDER BY score DESC, c.vote_count DESC
    LIMIT ${limitParam})
@@ -419,8 +400,7 @@ LIMIT ${limitParam}`;
        JOIN contents c ON c.id = cm.content_id
        WHERE c.tmdb_id != ALL($2::int[])
        AND (c.adult IS NOT TRUE)
-       AND (c.watch_providers IS NOT NULL OR c.origin_country LIKE '%KR%'
-            OR EXISTS (SELECT 1 FROM rankings r WHERE r.content_id = c.id AND r.source = 'kobis'))
+       AND (c.watch_providers IS NOT NULL OR c.origin_country LIKE '%KR%')
        ORDER BY weighted_score DESC
        LIMIT $3`;
     const rows = await this.dataSource.transaction(async (manager) => {
