@@ -28,6 +28,5 @@ Object.assign(process.env, {
   NAVER_CALLBACK_URL: 'http://localhost:3001/api/auth/naver/callback',
   OPENAI_API_KEY: '',
   TMDB_API_KEY: '',
-  KOBIS_API_KEY: '',
   REVALIDATE_SECRET: '',
 });

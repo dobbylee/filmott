@@ -18,7 +18,7 @@ describe('실제 module의 API·cron 등록 계약', () => {
     await harness?.close();
   });
 
-  it('63개 공개 route와 내부 계측 1개의 경로·method·guard·role을 중복 없이 유지해야 한다', () => {
+  it('59개 공개 route와 내부 계측 1개의 경로·method·guard·role을 중복 없이 유지해야 한다', () => {
     const discovery = harness.app.get(DiscoveryService);
     const scanner = new MetadataScanner();
     const routes: typeof expectedRoutes = [];
@@ -86,7 +86,7 @@ describe('실제 module의 API·cron 등록 계약', () => {
     expect(routes).toEqual(sortedExpected);
     expect(
       new Set(routes.map((route) => `${route.method} ${route.path}`)).size,
-    ).toBe(64);
+    ).toBe(60);
   });
 
   it('cron의 이름·KST 예약 표현식과 단일 provider 등록을 유지해야 한다', () => {
@@ -129,13 +129,6 @@ describe('실제 module의 API·cron 등록 계약', () => {
     const expected = [
       ['clean-expired-tokens', '0 3 * * *'],
       ['person-cache-cleanup', '0 */6 * * *'],
-      ['daily-box-office-midnight', '5 0 * * *'],
-      ['daily-box-office-retry', '25 0 * * *'],
-      ['daily-box-office-stabilization', '0 1 * * *'],
-      ['daily-box-office-noon', '0 12 * * *'],
-      ['weekly-box-office', '30 0 * * 1'],
-      ['weekly-box-office-retry', '30 1 * * 1'],
-      ['daily-trending', '0 6 * * *'],
       ['korean-tv-discover', '0 7 * * *'],
       ['streaming-highlights', '30 5 * * *'],
     ].map(([name, cronTime]) => ({ name, cronTime, timeZone: 'Asia/Seoul' }));

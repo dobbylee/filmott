@@ -10,8 +10,6 @@ const scenarios = [
   'related-hit',
   'related-miss',
   'sitemap',
-  'rankings-read',
-  'rankings-refresh',
   'review-create',
   'review-rollback',
   'chat',
@@ -127,11 +125,11 @@ function compare(before, after, labels = { before: 'before', after: 'after' }) {
     const b = after.filter((run) => run.scenario === scenario);
     const metrics = [
       ['p50Ms', 0.2, 1],
+      ['p95Ms', 0.2, 1],
       ['completeP50Ms', 0.2, 1],
       ['cpuMsPerRequest', 0.2, 0.1],
       ['sampledRssMax', 0.1, 20 * 1024 * 1024],
     ];
-    if (scenario !== 'rankings-refresh') metrics.push(['p95Ms', 0.2, 1]);
     if (scenario.startsWith('chat')) metrics.push(['firstTextP95Ms', 0.2, 1]);
     for (const [metric, ratio, absolute] of metrics) {
       const base = percentile(

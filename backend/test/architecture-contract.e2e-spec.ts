@@ -6,8 +6,7 @@ import { AdultContentService } from '../src/contents/services/adult-content.serv
 import { ContentDiscoveryService } from '../src/contents/services/content-discovery.service';
 import { PersonCatalogService } from '../src/contents/services/person-catalog.service';
 import { RelatedContentService } from '../src/recommendation/related-content.service';
-import { RankingsQueryService } from '../src/rankings/services/rankings-query.service';
-import { RankingsManagementService } from '../src/rankings/services/rankings-management.service';
+import { KoreanTvDiscoveryService } from '../src/recommendation/korean-tv-discovery.service';
 import { ChatService } from '../src/chat/chat.service';
 import { IntentAnalyzerService } from '../src/chat/intent-analyzer';
 import { ChatMetrics } from '../src/chat/chat-metrics';
@@ -48,8 +47,7 @@ describe('최종 앱의 업무 provider·entity 소유권', () => {
       ContentDiscoveryService,
       PersonCatalogService,
       RelatedContentService,
-      RankingsQueryService,
-      RankingsManagementService,
+      KoreanTvDiscoveryService,
       HighlightsQueryService,
       HighlightsSyncService,
       ChatService,

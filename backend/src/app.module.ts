@@ -11,7 +11,6 @@ import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { ContentsModule } from './contents/contents.module';
 import { HighlightsModule } from './highlights/highlights.module';
-import { RankingsModule } from './rankings/rankings.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { WatchlistModule } from './watchlist/watchlist.module';
 import { ChatModule } from './chat/chat.module';
@@ -62,7 +61,6 @@ import { MonitoringModule } from './monitoring/monitoring.module';
     UsersModule,
     AuthModule,
     ContentsModule,
-    RankingsModule,
     HighlightsModule,
     ReviewsModule,
     WatchlistModule,

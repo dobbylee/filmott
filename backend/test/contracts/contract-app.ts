@@ -47,7 +47,6 @@ export async function createContractApp(transport: ContractTransport = {}) {
     OPENAI_API_KEY: transport.openaiKey ?? '',
     CHAT_ANONYMOUS_DAILY_LIMIT: transport.chatAnonymousDailyLimit ?? '',
     TMDB_API_KEY: 'contract-tmdb-key',
-    KOBIS_API_KEY: 'contract-kobis-key',
     STREAMING_AVAILABILITY_API_KEY: 'contract-streaming-key',
     R2_ACCOUNT_ID: 'contract',
     R2_BUCKET_NAME: 'contract',
