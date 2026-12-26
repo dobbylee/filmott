@@ -11,10 +11,14 @@ import {
   Param,
   Query,
   Body,
+  HttpCode,
+  HttpStatus,
   ParseIntPipe,
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from '../common/client-ip-throttler.guard';
 import { OTT_HUB_PROVIDERS } from '../common/ott-providers';
 import { isGoogleSitemapCohort } from './services/content-indexing.service';
 import { SearchContentsDto } from './dto/search-contents.dto';
@@ -132,9 +136,31 @@ export class ContentsController {
     @Param('type') type: string,
     @Param('tmdbId', ParseIntPipe) tmdbId: number,
   ) {
+    return this.catalogService.getContentDetail(
+      tmdbId,
+      this.parseContentType(type),
+    );
+  }
+
+  /** 화면을 띄운 브라우저가 오래된 작품의 갱신을 요청한다. 갱신은 응답 뒤에 이어진다. */
+  @Post(':type/:tmdbId/refresh')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(ClientIpThrottlerGuard)
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
+  async refreshDetail(
+    @Param('type') type: string,
+    @Param('tmdbId', ParseIntPipe) tmdbId: number,
+  ): Promise<void> {
+    await this.catalogService.refreshStaleDetail(
+      tmdbId,
+      this.parseContentType(type),
+    );
+  }
+
+  private parseContentType(type: string): 'movie' | 'tv' {
     if (type !== 'movie' && type !== 'tv') {
       throw new BadRequestException('type은 "movie" 또는 "tv"만 허용됩니다.');
     }
-    return this.catalogService.getContentDetail(tmdbId, type);
+    return type;
   }
 }

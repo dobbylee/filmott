@@ -10,6 +10,7 @@ import ReviewFormWrapper from '@/components/review/ReviewFormWrapper';
 import WatchlistStatusButton from '@/components/watchlist/WatchlistStatusButton';
 import AdultBlockButton from '@/components/content/AdultBlockButton';
 import ContentDetailTracker from '@/components/content/ContentDetailTracker';
+import ContentDetailRefresher from '@/components/content/ContentDetailRefresher';
 import RelatedContents from '@/components/content/RelatedContents';
 import SimilarRecommendationCta from '@/components/content/SimilarRecommendationCta';
 import type {
@@ -309,6 +310,11 @@ export default async function ContentDetailPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <ContentDetailTracker tmdbId={tmdbId} contentType={type} />
+      <ContentDetailRefresher
+        tmdbId={tmdbId}
+        contentType={type}
+        updatedAt={content.updatedAt}
+      />
       {/* 상단: 백드롭 + 포스터 + 기본 정보 */}
       <div className="relative">
         {/* 백드롭 */}

@@ -21,6 +21,7 @@ import {
 import {
   TMDB_IMAGE_BASE,
   GENRE_NAME_MAP,
+  CONTENT_DETAIL_READ_REFRESH_MS,
   CONTENT_DETAIL_TTL_MS,
 } from '../../common/constants';
 import { ContentIndexingService } from './content-indexing.service';
@@ -90,6 +91,7 @@ export class ContentCatalogService {
 
   /**
    * 상세: 저장된 값이 있으면 바로 반환하고, 오래됐으면 백그라운드에서 갱신한다.
+   * 72시간~30일 사이의 갱신은 화면을 띄운 브라우저가 refreshStaleDetail로 요청한다.
    * 캐시 미스(신규 콘텐츠)인 경우만 동기 호출
    */
   async getContentDetail(tmdbId: number, type: 'movie' | 'tv') {
@@ -101,7 +103,7 @@ export class ContentCatalogService {
     });
 
     if (cached && cached.credits !== null) {
-      if (this.isOlderThan(cached, CONTENT_DETAIL_TTL_MS)) {
+      if (this.isOlderThan(cached, CONTENT_DETAIL_READ_REFRESH_MS)) {
         this.refreshInBackground(tmdbId, type);
       }
       return this.toDetailResponse(cached);
@@ -127,6 +129,22 @@ export class ContentCatalogService {
         return this.toDetailResponse(cached);
       }
       throw error;
+    }
+  }
+
+  /**
+   * 저장된 작품이 72시간을 넘겼으면 백그라운드 갱신을 시작한다. 끝나기를 기다리지 않는다.
+   * 저장되지 않은 작품은 TMDB에서 받지 않는다.
+   */
+  async refreshStaleDetail(tmdbId: number, type: 'movie' | 'tv') {
+    this.assertValidTmdbId(tmdbId);
+
+    const stored = await this.contentRepo.findOne({
+      where: { tmdbId, contentType: type },
+      select: ['id', 'updatedAt'],
+    });
+    if (stored && this.isOlderThan(stored, CONTENT_DETAIL_TTL_MS)) {
+      this.refreshInBackground(tmdbId, type);
     }
   }
 

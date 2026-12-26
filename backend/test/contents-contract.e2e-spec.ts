@@ -377,6 +377,44 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
     });
   });
 
+  it('갱신 요청은 저장된 지 72시간이 지난 작품만 한 번 다시 받아 확인 시각을 남겨야 한다', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    await fixtures.content({ tmdbId: 102, updatedAt: new Date() });
+    const stale = await fixtures.content({
+      tmdbId: 101,
+      credits: [],
+      updatedAt: new Date(Date.now() - 4 * DAY),
+    });
+    responses.set('/movie/101', movie);
+    const refresh = (path: string) =>
+      request(harness.app.getHttpServer()).post(
+        `/api/contents/${path}/refresh`,
+      );
+    const saved = () =>
+      db.getRepository(Content).findOneByOrFail({ id: stale.id });
+
+    await request(harness.app.getHttpServer())
+      .get('/api/contents/movie/101')
+      .expect(200);
+    await refresh('movie/102').expect(204, {});
+    await refresh('movie/103').expect(204, {});
+    await refresh('person/101').expect(400);
+    expect(harness.httpCalls).toHaveLength(0);
+
+    await refresh('movie/101').expect(204, {});
+    for (let wait = 0; wait < 100; wait += 1) {
+      if ((await saved()).title === movie.title) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect((await saved()).title).toBe(movie.title);
+    expect((await saved()).updatedAt.getTime()).toBeGreaterThan(
+      Date.now() - DAY,
+    );
+    await refresh('movie/101').expect(204, {});
+    expect(harness.httpCalls).toHaveLength(1);
+    expect(await db.getRepository(Content).count()).toBe(2);
+  });
+
   it('인물 상세·credits는 cache를 재사용하고 미디어/차단/날짜 정렬을 보존해야 한다', async () => {
     const person = {
       id: 5,

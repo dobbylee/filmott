@@ -621,6 +621,8 @@ describe('콘텐츠 책임별 서비스 계약', () => {
     });
     const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
     const read = () => catalogService.getContentDetail(555, 'movie');
+    const requestRefresh = () =>
+      catalogService.refreshStaleDetail(555, 'movie');
 
     beforeEach(() => {
       mockTmdbService.getDetails.mockReset();
@@ -633,6 +635,56 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       mockContentRepo.save.mockImplementation((content: Content) =>
         Promise.resolve(content),
       );
+    });
+
+    it('72시간~30일 사이의 작품은 조회만으로 갱신하지 않아야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(stored(29 * DAY_MS));
+
+      await expect(read()).resolves.toMatchObject({ title: '저장된 제목' });
+      await settle();
+
+      expect(mockTmdbService.getDetails).not.toHaveBeenCalled();
+    });
+
+    it('갱신 요청은 72시간을 넘긴 작품만 TMDB에서 다시 받아야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(stored(71 * HOUR_MS));
+      await requestRefresh();
+      await settle();
+      expect(mockTmdbService.getDetails).not.toHaveBeenCalled();
+
+      mockContentRepo.findOne.mockResolvedValue(stored(73 * HOUR_MS));
+      await requestRefresh();
+      await settle();
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);
+      expect(mockContentRepo.save).toHaveBeenCalled();
+    });
+
+    it('저장되지 않은 작품의 갱신 요청은 TMDB를 부르거나 저장하지 않아야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(null);
+
+      await requestRefresh();
+      await settle();
+
+      expect(mockTmdbService.getDetails).not.toHaveBeenCalled();
+      expect(mockContentRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('갱신 요청은 유효하지 않은 ID를 DB 조회 전에 거부해야 한다', async () => {
+      await expect(
+        catalogService.refreshStaleDetail(0, 'movie'),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockContentRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('갱신 요청은 TMDB를 기다리지 않고, 갱신 중인 작품을 다시 받지 않아야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(stored(31 * DAY_MS));
+      mockTmdbService.getDetails.mockReturnValue(new Promise(() => undefined));
+
+      await requestRefresh();
+      await requestRefresh();
+      await read();
+
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);
     });
 
     it('받은 정보가 그대로여도 확인한 시각을 저장해야 한다', async () => {
@@ -657,6 +709,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
         for (let count = 0; count < 3; count += 1) {
           await expect(read()).resolves.toMatchObject({ title: '저장된 제목' });
+          await requestRefresh();
           await settle();
         }
         expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);

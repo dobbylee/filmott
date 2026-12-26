@@ -5,6 +5,7 @@ import { ContentDiscoveryService } from './services/content-discovery.service';
 import { PersonCatalogService } from './services/person-catalog.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ContentsController } from './contents.controller';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -27,6 +28,7 @@ describe('ContentsController', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
+      imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }])],
       controllers: [ContentsController],
       providers: [
         { provide: ContentCatalogService, useValue: mockContentServices },
