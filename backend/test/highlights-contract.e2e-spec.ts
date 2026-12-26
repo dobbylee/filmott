@@ -446,6 +446,7 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
       contentId: content.id,
       releaseDate: null,
       season: null,
+      recommendable: false,
     };
     await Promise.all(
       Array.from({ length: 8 }, () =>
@@ -486,14 +487,23 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
   });
 
   it('저장한 인기작만 추천 metadata를 만들고 이미 있으면 다시 만들지 않아야 한다', async () => {
-    const existing = await work(1, '이미 준비된 영화');
-    const added = await work(2, '새 인기 영화');
-    await work(3, '공개 예정 영화');
+    const existing = await work(1, '이미 준비된 영화', {
+      watchProviders: provider(8),
+    });
+    const added = await work(2, '새 인기 영화', {
+      watchProviders: provider(8),
+    });
+    await work(3, '공개 예정 영화', { watchProviders: provider(8) });
+    await work(4, '제공 정보 없는 신작');
     await fixtures.contentMetadata({
       contentId: existing.id,
       description: '기존 설명',
     });
-    top['netflix/movie'] = [{ tmdbId: 'movie/1' }, { tmdbId: 'movie/2' }];
+    top['netflix/movie'] = [
+      { tmdbId: 'movie/1' },
+      { tmdbId: 'movie/2' },
+      { tmdbId: 'movie/4' },
+    ];
     changes.show = [
       { tmdbId: 'movie/3', timestamp: at(3), service: { id: 'netflix' } },
     ];
@@ -501,7 +511,7 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
     const { body } = await refresh().expect(201);
     await settleMetadata();
 
-    expect(body).toEqual({ saved: 3, failedLists: [] });
+    expect(body).toEqual({ saved: 4, failedLists: [] });
     const saved = await db
       .getRepository(ContentMetadata)
       .find({ order: { contentId: 'ASC' } });
@@ -514,7 +524,7 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
   });
 
   it('metadata 생성을 기다리지 않고 응답하며, 실패해도 저장한 목록은 남아야 한다', async () => {
-    await work(1, '영화');
+    await work(1, '영화', { watchProviders: provider(8) });
     top['netflix/movie'] = [{ tmdbId: 'movie/1' }];
     let release: (response: Response) => void = () => {};
     let markStarted = () => {};

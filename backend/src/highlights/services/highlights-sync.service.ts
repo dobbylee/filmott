@@ -47,7 +47,10 @@ const UPCOMING_LIMIT = 30;
 type HighlightDraft = Pick<
   StreamingHighlight,
   'service' | 'contentId' | 'releaseDate' | 'season'
->;
+> & {
+  /** AI 추천용 metadata를 만들 작품. 저장하지 않는다. */
+  recommendable: boolean;
+};
 
 export interface HighlightsRefreshResult {
   saved: number;
@@ -137,7 +140,7 @@ export class HighlightsSyncService {
     ];
 
     let saved = 0;
-    const popularContentIds = new Set<number>();
+    const recommendableIds = new Set<number>();
     const failedLists: string[] = [];
     let firstFailure: Record<string, unknown> | undefined;
     for (const [listKey, collect] of lists) {
@@ -145,9 +148,9 @@ export class HighlightsSyncService {
         const drafts = await collect();
         if (drafts.length > 0) await this.replaceList(listKey, drafts);
         saved += drafts.length;
-        // 공개 예정작은 아직 볼 수 없어 추천 후보로 준비하지 않는다.
-        if (listKey !== UPCOMING_LIST_KEY)
-          drafts.forEach(({ contentId }) => popularContentIds.add(contentId));
+        for (const { recommendable, contentId } of drafts) {
+          if (recommendable) recommendableIds.add(contentId);
+        }
       } catch (error) {
         failedLists.push(listKey);
         const summary = {
@@ -173,7 +176,7 @@ export class HighlightsSyncService {
     await this.revalidateService.revalidatePath('/', ['rankings']);
     this.logger.log('OTT 인기작·공개 예정작 저장', { saved, failedLists });
     // 새 인기작이 AI 추천 후보에 들어오게 한다.
-    this.metadataService.cacheCollectedInBackground([...popularContentIds]);
+    this.metadataService.cacheCollectedInBackground([...recommendableIds]);
     return { saved, failedLists };
   }
 
@@ -197,6 +200,9 @@ export class HighlightsSyncService {
           contentId: content.id,
           releaseDate: null,
           season: null,
+          // metadata는 한 번 만들면 다시 만들지 않으므로, 설명에 넣을 국내 제공 정보가
+          // 아직 없는 신작은 준비하지 않는다.
+          recommendable: (content.watchProviders?.flatrate?.length ?? 0) > 0,
         }
       );
     });
@@ -246,6 +252,8 @@ export class HighlightsSyncService {
         contentId,
         releaseDate,
         season,
+        // 아직 볼 수 없다.
+        recommendable: false,
       }));
   }
 
@@ -374,8 +382,11 @@ export class HighlightsSyncService {
       await manager.delete(StreamingHighlight, { listKey });
       await manager.insert(
         StreamingHighlight,
-        drafts.map((draft, position) => ({
-          ...draft,
+        drafts.map(({ service, contentId, releaseDate, season }, position) => ({
+          service,
+          contentId,
+          releaseDate,
+          season,
           listKey,
           position,
           fetchedAt,
