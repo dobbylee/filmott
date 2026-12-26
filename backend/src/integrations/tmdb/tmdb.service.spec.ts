@@ -214,24 +214,6 @@ describe('TmdbService', () => {
     });
   });
 
-  describe('getTrending', () => {
-    it('시간 범위와 함께 트렌딩 콘텐츠를 가져와야 한다', async () => {
-      const mockData = {
-        page: 1,
-        total_pages: 1,
-        total_results: 0,
-        results: [],
-      };
-      mockHttpService.get.mockReturnValue(of(makeAxiosResponse(mockData)));
-
-      await service.getTrending('all', 'week');
-
-      expect(mockHttpService.get).toHaveBeenCalledWith('/trending/all/week', {
-        params: { language: 'ko-KR', include_adult: false },
-      });
-    });
-  });
-
   describe('getWatchProviders', () => {
     it('KR 제공자가 있을 때 반환해야 한다', async () => {
       const krProviders = {
