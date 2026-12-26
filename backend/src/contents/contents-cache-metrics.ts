@@ -24,6 +24,9 @@ export class ContentsCacheMetrics {
     cacheMetrics.register('content_missing_detail', {
       entries: () => contentCatalog.missingDetailCacheSize(),
     });
+    cacheMetrics.register('content_removed_detail', {
+      entries: () => contentCatalog.removedDetailCacheSize(),
+    });
     cacheMetrics.register('adult_blocked_ids', {
       entries: () => adultContent.blockedIdsCacheSize(),
     });

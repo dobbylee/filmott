@@ -197,6 +197,7 @@ describe('실제 AppModule HTTP e2e', () => {
         'adult_blocked_ids',
         'anonymous_chat_ip',
         'content_missing_detail',
+        'content_removed_detail',
         'person_credits',
         'person_detail',
         'related_content',

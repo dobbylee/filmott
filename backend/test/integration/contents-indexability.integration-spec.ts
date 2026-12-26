@@ -4,7 +4,10 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { Content } from '../../src/contents/content.entity';
-import { TmdbService } from '../../src/integrations/tmdb/tmdb.service';
+import {
+  TmdbNotFoundError,
+  TmdbService,
+} from '../../src/integrations/tmdb/tmdb.service';
 import {
   createIntegrationDataSource,
   hasIntegrationDatabaseConfig,
@@ -17,6 +20,7 @@ const describeWithDb = hasIntegrationDatabaseConfig()
   : describe.skip;
 
 describeWithDb('contents indexability integration', () => {
+  const getDetails = jest.fn();
   let dataSource: DataSource;
   let moduleRef: TestingModule;
   let catalogService: ContentCatalogService;
@@ -34,7 +38,7 @@ describeWithDb('contents indexability integration', () => {
         },
         {
           provide: TmdbService,
-          useValue: {},
+          useValue: { getDetails },
         },
       ],
     }).compile();
@@ -132,6 +136,42 @@ describeWithDb('contents indexability integration', () => {
         byProvider.tmdbId,
       ]),
     );
+  });
+
+  it('TMDB 정보가 그대로여도 다시 확인한 시각이 저장되고, 삭제된 작품은 그대로여야 한다', async () => {
+    const fixtures = createIntegrationFixtures(dataSource);
+    const repo = dataSource.getRepository(Content);
+    const checkedAt = new Date('2026-01-01T00:00:00.000Z');
+    const content = await fixtures.content({
+      tmdbId: 620001,
+      title: '그대로인 작품',
+      director: null,
+      originCountry: null,
+      credits: [],
+      watchProviders: null,
+      updatedAt: checkedAt,
+    });
+    const updatedAt = async () =>
+      (await repo.findOneByOrFail({ id: content.id })).updatedAt;
+    expect(await updatedAt()).toEqual(checkedAt);
+
+    getDetails.mockRejectedValueOnce(new TmdbNotFoundError('/movie/620001'));
+    await expect(
+      catalogService.refetchByTmdbId(content.tmdbId, 'movie'),
+    ).rejects.toThrow();
+    expect(await updatedAt()).toEqual(checkedAt);
+
+    // vote_average가 없는 응답이라 저장된 값과 달라지는 column이 없다.
+    getDetails.mockResolvedValueOnce({
+      id: content.tmdbId,
+      title: content.title,
+      vote_count: content.voteCount,
+      genres: content.genres,
+      adult: content.adult,
+    });
+    const before = Date.now();
+    await catalogService.refetchByTmdbId(content.tmdbId, 'movie');
+    expect((await updatedAt()).getTime()).toBeGreaterThanOrEqual(before);
   });
 
   it('Google sitemap 관찰 cohort를 신호와 투표 구간별로 겹치지 않게 분리해야 한다', async () => {
