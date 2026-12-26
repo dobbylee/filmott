@@ -275,13 +275,13 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
     const logs: unknown[] = [];
     const collect = (...args: unknown[]) => void logs.push(args);
     Logger.overrideLogger({ log: collect, warn: collect, error: collect });
-    const paths = {
-      '/movie/101': '/api/contents/movie/101',
-      '/person/7': '/api/contents/person/7',
-      '/person/7/combined_credits': '/api/contents/person/7/credits',
-    };
+    const paths = [
+      ['/movie/101', '/api/contents/movie/101'],
+      ['/person/7', '/api/contents/person/7'],
+      ['/person/7', '/api/contents/person/7/credits'],
+    ];
     try {
-      for (const [tmdbPath, apiPath] of Object.entries(paths)) {
+      for (const [tmdbPath, apiPath] of paths) {
         responses.set(tmdbPath, 'CONNECT_TIMEOUT');
         const before = harness.httpCalls.length;
         await request(harness.app.getHttpServer()).get(apiPath).expect(504);
@@ -425,17 +425,19 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
       place_of_birth: null,
       known_for_department: 'Acting',
     };
-    responses.set('/person/5', person);
     const newest = { id: 102, media_type: 'tv', first_air_date: '2025-01-01' };
     const older = { id: 101, media_type: 'movie', release_date: '2024-01-01' };
-    responses.set('/person/5/combined_credits', {
-      cast: [
-        older,
-        { id: 103, media_type: 'movie' },
-        newest,
-        { id: 104, media_type: 'person' },
-      ],
-      crew: [older],
+    responses.set('/person/5', {
+      ...person,
+      combined_credits: {
+        cast: [
+          older,
+          { id: 103, media_type: 'movie' },
+          newest,
+          { id: 104, media_type: 'person' },
+        ],
+        crew: [older],
+      },
     });
     await fixtures.content({ tmdbId: 103, adult: true });
     for (let run = 0; run < 2; run++) {
@@ -446,7 +448,7 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
         .get('/api/contents/person/5/credits')
         .expect(200, { cast: [newest, older], crew: [older] });
     }
-    expect(harness.httpCalls).toHaveLength(2);
+    expect(harness.httpCalls).toHaveLength(1);
     responses.set('/person/999', 'NOT_FOUND');
     await request(harness.app.getHttpServer())
       .get('/api/contents/person/999')
@@ -470,12 +472,15 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
       crew: [],
     };
     for (let id = 1; id <= 10_000; id++) {
-      responses.set(`/person/${id}`, { id, name: `인물 ${id}` });
-      responses.set(`/person/${id}/combined_credits`, credits);
+      responses.set(`/person/${id}`, {
+        id,
+        name: `인물 ${id}`,
+        combined_credits: credits,
+      });
       await service.getPersonDetail(id);
       await service.getPersonCredits(id);
     }
-    expect(harness.httpCalls).toHaveLength(20_000);
+    expect(harness.httpCalls).toHaveLength(10_000);
 
     // 기존 1000개 상한처럼 조기에 퇴출되지 않고 조회한 항목을 보호해야 한다.
     await request(harness.app.getHttpServer())
@@ -484,13 +489,16 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
     await request(harness.app.getHttpServer())
       .get('/api/contents/person/1/credits')
       .expect(200, credits);
-    expect(harness.httpCalls).toHaveLength(20_000);
+    expect(harness.httpCalls).toHaveLength(10_000);
 
-    responses.set('/person/10001', { id: 10_001, name: '인물 10001' });
-    responses.set('/person/10001/combined_credits', credits);
+    responses.set('/person/10001', {
+      id: 10_001,
+      name: '인물 10001',
+      combined_credits: credits,
+    });
     await service.getPersonDetail(10_001);
     await service.getPersonCredits(10_001);
-    expect(harness.httpCalls).toHaveLength(20_002);
+    expect(harness.httpCalls).toHaveLength(10_001);
 
     for (const id of [1, 10_001, 2]) {
       await request(harness.app.getHttpServer())
@@ -499,12 +507,9 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
       await request(harness.app.getHttpServer())
         .get(`/api/contents/person/${id}/credits`)
         .expect(200, credits);
-      expect(harness.httpCalls).toHaveLength(id === 2 ? 20_004 : 20_002);
+      expect(harness.httpCalls).toHaveLength(id === 2 ? 10_002 : 10_001);
     }
-    expect(harness.httpCalls.slice(-2).map((call) => call.url)).toEqual([
-      '/person/2',
-      '/person/2/combined_credits',
-    ]);
+    expect(harness.httpCalls.at(-1)?.url).toBe('/person/2');
   });
 
   it('인물 상세 byte 예산보다 큰 응답은 잘리지 않고 반환되지만 캐시에는 보유하지 않는다', async () => {
@@ -513,7 +518,10 @@ describe('콘텐츠 API 실제 HTTP·외부 응답·DB 계약', () => {
       name: '큰 응답',
       biography: 'x'.repeat(8 * 1024 * 1024),
     };
-    responses.set('/person/5', person);
+    responses.set('/person/5', {
+      ...person,
+      combined_credits: { cast: [], crew: [] },
+    });
     const service = harness.app.get(PersonCatalogService);
     expect(await service.getPersonDetail(5)).toEqual(person);
     await request(harness.app.getHttpServer())

@@ -66,11 +66,13 @@ describe('TMDB 요청 수 계측', () => {
   });
 
   it('호출한 기능을 고정된 종류로 세고 id를 label에 남기지 않아야 한다', async () => {
-    get.mockImplementation(() => of({ data: { results: [] } }));
+    get.mockImplementation(() =>
+      of({ data: { results: [], combined_credits: { cast: [], crew: [] } } }),
+    );
 
     await tmdb.getDetails(603, 'movie');
     await tmdb.getDetails(1399, 'tv');
-    await tmdb.getPersonDetail(287);
+    await tmdb.getPerson(287);
     await tmdb.getPersonCredits(287);
     await tmdb.searchMulti('검색어');
     await tmdb.searchByType('검색어', 'person');

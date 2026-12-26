@@ -239,8 +239,10 @@ describe('TmdbService', () => {
     });
   });
 
-  describe('getPersonDetail', () => {
-    it('ko-KR 언어로 인물 상세 정보를 가져와야 한다', async () => {
+  describe('getPerson', () => {
+    const credits = { cast: [{ id: 1396, media_type: 'tv' }], crew: [] };
+
+    it('ko-KR 언어로 인물 상세와 출연작을 한 번에 가져와야 한다', async () => {
       const mockData = {
         id: 17419,
         name: 'Bryan Cranston',
@@ -250,13 +252,18 @@ describe('TmdbService', () => {
         place_of_birth: 'Hollywood, California, USA',
         known_for_department: 'Acting',
       };
-      mockHttpService.get.mockReturnValue(of(makeAxiosResponse(mockData)));
+      mockHttpService.get.mockReturnValue(
+        of(makeAxiosResponse({ ...mockData, combined_credits: credits })),
+      );
 
-      const result = await service.getPersonDetail(17419);
+      const result = await service.getPerson(17419);
 
-      expect(result).toEqual(mockData);
+      expect(result).toEqual({ detail: mockData, credits });
       expect(mockHttpService.get).toHaveBeenCalledWith('/person/17419', {
-        params: { language: 'ko-KR' },
+        params: {
+          language: 'ko-KR',
+          append_to_response: 'combined_credits',
+        },
       });
     });
 
@@ -272,18 +279,20 @@ describe('TmdbService', () => {
       };
       mockHttpService.get
         .mockReturnValueOnce(throwError(() => makeTimeoutError()))
-        .mockReturnValueOnce(of(makeAxiosResponse(mockData)));
+        .mockReturnValueOnce(
+          of(makeAxiosResponse({ ...mockData, combined_credits: credits })),
+        );
 
-      const result = await service.getPersonDetail(17419);
+      const result = await service.getPerson(17419);
 
-      expect(result).toEqual(mockData);
+      expect(result).toEqual({ detail: mockData, credits });
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     });
 
     it('타임아웃이 반복되면 504를 던져야 한다', async () => {
       mockHttpService.get.mockReturnValue(throwError(() => makeTimeoutError()));
 
-      await expect(service.getPersonDetail(17419)).rejects.toMatchObject({
+      await expect(service.getPerson(17419)).rejects.toMatchObject({
         status: 504,
       });
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
@@ -301,11 +310,13 @@ describe('TmdbService', () => {
       };
       mockHttpService.get
         .mockReturnValueOnce(throwError(() => makeConnectionResetError()))
-        .mockReturnValueOnce(of(makeAxiosResponse(mockData)));
+        .mockReturnValueOnce(
+          of(makeAxiosResponse({ ...mockData, combined_credits: credits })),
+        );
 
-      const result = await service.getPersonDetail(17419);
+      const result = await service.getPerson(17419);
 
-      expect(result).toEqual(mockData);
+      expect(result).toEqual({ detail: mockData, credits });
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     });
 
@@ -314,10 +325,23 @@ describe('TmdbService', () => {
         throwError(() => makeConnectionResetError()),
       );
 
-      await expect(service.getPersonDetail(17419)).rejects.toMatchObject({
+      await expect(service.getPerson(17419)).rejects.toMatchObject({
         status: 502,
       });
       expect(mockHttpService.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('응답에 출연작이 빠지면 출연작만 따로 받아야 한다', async () => {
+      const detail = { id: 17419, name: 'Bryan Cranston' };
+      mockHttpService.get
+        .mockReturnValueOnce(of(makeAxiosResponse(detail)))
+        .mockReturnValueOnce(of(makeAxiosResponse(credits)));
+
+      expect(await service.getPerson(17419)).toEqual({ detail, credits });
+      expect(mockHttpService.get).toHaveBeenLastCalledWith(
+        '/person/17419/combined_credits',
+        { params: { language: 'ko-KR' } },
+      );
     });
   });
 

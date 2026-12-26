@@ -113,7 +113,7 @@ const tmdbServiceStub = {
   getDetails: jest.fn().mockResolvedValue(null),
   searchByType: jest.fn().mockResolvedValue({ results: [] }),
   discoverByFilters: jest.fn().mockResolvedValue({ results: [] }),
-  getPersonDetail: jest.fn().mockResolvedValue(null),
+  getPerson: jest.fn().mockResolvedValue(null),
   getPersonCredits: jest.fn().mockResolvedValue({ cast: [], crew: [] }),
 };
 

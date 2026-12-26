@@ -130,6 +130,7 @@ axios.defaults.adapter = async (config) => {
       birthday: null,
       place_of_birth: null,
       known_for_department: 'Acting',
+      combined_credits: { cast: [], crew: [] },
     };
   } else if (url === '/search/movie')
     data = { page: 1, total_pages: 0, total_results: 0, results: [] };
