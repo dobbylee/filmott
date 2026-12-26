@@ -145,7 +145,7 @@ describe('RecommendationSearchService', () => {
       expect(query).toContain('c.adult IS NOT TRUE');
     });
 
-    it('한국 시청 가능 필터가 1순위 블록에 적용되어야 한다', async () => {
+    it('한국 시청 가능 필터가 두 순위 블록에 적용되어야 한다', async () => {
       mockDataSource.query.mockResolvedValue(fiveRows);
 
       await service.searchWithFilters('영화 추천', 20, [], {
@@ -153,13 +153,17 @@ describe('RecommendationSearchService', () => {
       });
 
       const query = mockDataSource.query.mock.calls[0][0] as string;
-      // 1순위 블록: KR origin OR watch_providers OR KOBIS EXISTS
-      expect(query).toContain("c.origin_country LIKE '%KR%'");
-      expect(query).toContain('c.watch_providers IS NOT NULL');
-      expect(query).toContain("r.source = 'kobis'");
+      // 두 블록 모두 KR origin OR watch_providers여야 한다.
+      expect(
+        query.split(
+          "AND (c.origin_country LIKE '%KR%' OR c.watch_providers IS NOT NULL)",
+        ),
+      ).toHaveLength(3);
+      // 종료한 박스오피스·트렌딩 기록은 후보 판정에 쓰지 않는다.
+      expect(query).not.toContain('rankings');
     });
 
-    it('3단계 우선순위로 정렬되어야 한다', async () => {
+    it('2단계 우선순위로 정렬되어야 한다', async () => {
       const mixedRows = [
         {
           ...baseRow,
@@ -183,14 +187,6 @@ describe('RecommendationSearchService', () => {
           description: null,
           overview: '줄거리3',
         },
-        {
-          ...baseRow,
-          content_id: 4,
-          priority: 3,
-          score: 0,
-          description: null,
-          overview: '줄거리4',
-        },
       ];
       mockDataSource.query.mockResolvedValue(mixedRows);
 
@@ -199,18 +195,16 @@ describe('RecommendationSearchService', () => {
       });
 
       const query = mockDataSource.query.mock.calls[0][0] as string;
-      // UNION ALL로 3단계 분리 (1순위 content_metadata + 2순위 KOBIS + 3순위 캐시 콘텐츠)
+      // UNION ALL로 2단계 분리 (1순위 content_metadata + 2순위 캐시 콘텐츠)
       const unionCount = (query.match(/UNION ALL/g) || []).length;
-      expect(unionCount).toBe(2);
+      expect(unionCount).toBe(1);
       // 우선순위 정렬
       expect(query).toContain('ORDER BY priority, score DESC');
       // 1순위: description 사용
       expect(result[0].description).toBe('설명1');
       // 2순위: overview fallback
       expect(result[2].description).toBe('줄거리3');
-      // 3순위도 overview fallback
-      expect(result[3].description).toBe('줄거리4');
-      expect(result).toHaveLength(4);
+      expect(result).toHaveLength(3);
     });
 
     it('OTT 필터가 적용되어야 한다', async () => {
@@ -689,20 +683,7 @@ describe('RecommendationSearchService', () => {
       expect(params).toContain('2024-01-01');
     });
 
-    it('2순위에서 KOBIS 존재 여부를 확인해 작품을 조회해야 한다', async () => {
-      mockDataSource.query.mockResolvedValue(fiveRows);
-
-      await service.searchWithFilters('영화 추천', 20, [], {
-        contentType: 'movie',
-      });
-
-      const query = mockDataSource.query.mock.calls[0][0] as string;
-      expect(query).toContain(
-        "FROM contents c\n   WHERE EXISTS (SELECT 1 FROM rankings r WHERE r.content_id = c.id AND r.source = 'kobis')",
-      );
-    });
-
-    it('3순위에서 임베딩과 KOBIS 랭킹이 없는 캐시 콘텐츠를 조회해야 한다', async () => {
+    it('2순위에서 임베딩이 없는 캐시 콘텐츠를 조회해야 한다', async () => {
       mockDataSource.query.mockResolvedValue(fiveRows);
 
       await service.searchWithFilters('예능 추천', 20, [], {
@@ -713,12 +694,9 @@ describe('RecommendationSearchService', () => {
       const query = mockDataSource.query.mock.calls[0][0] as string;
       expect(query).toContain('FROM contents c');
       expect(query).toContain(
-        'NOT EXISTS (SELECT 1 FROM content_metadata cm3 WHERE cm3.content_id = c.id)',
+        'NOT EXISTS (SELECT 1 FROM content_metadata cm2 WHERE cm2.content_id = c.id)',
       );
-      expect(query).toContain(
-        "NOT EXISTS (SELECT 1 FROM rankings r3 WHERE r3.content_id = c.id AND r3.source = 'kobis')",
-      );
-      expect(query).toContain('3 AS priority');
+      expect(query).toContain('2 AS priority');
     });
 
     it('채팅 후보는 포스터가 있는 콘텐츠만 조회해야 한다', async () => {
@@ -730,7 +708,7 @@ describe('RecommendationSearchService', () => {
       const posterFilterCount = (
         query.match(/c\.poster_url IS NOT NULL/g) || []
       ).length;
-      expect(posterFilterCount).toBe(3);
+      expect(posterFilterCount).toBe(2);
     });
 
     it('precomputedEmbedding이 있으면 generateEmbedding을 호출하지 않아야 한다', async () => {
@@ -781,17 +759,30 @@ describe('RecommendationSearchService', () => {
       expect(query).not.toContain('JOIN content_metadata cm_emb');
     });
 
-    it('2순위 KOBIS 결과에서 content_metadata에 이미 있는 작품을 제외해야 한다', async () => {
+    it('모든 필터를 함께 써도 SQL placeholder와 파라미터가 하나씩 대응해야 한다', async () => {
       mockDataSource.query.mockResolvedValue(fiveRows);
 
-      await service.searchWithFilters('영화 추천', 20, [], {
+      await service.searchWithFilters('영화 추천', 20, [7], {
         contentType: 'movie',
+        ottProviderNames: ['Netflix'],
+        countries: ['KR'],
+        excludeCountries: ['US'],
+        personNames: ['봉준호'],
+        dateRange: { from: '2024-01-01', to: '2025-01-01' },
+        genres: ['드라마'],
+        excludeGenres: ['공포'],
+        excludePersonNames: ['감독A'],
       });
 
-      const query = mockDataSource.query.mock.calls[0][0] as string;
-      // 2순위 블록에 NOT EXISTS로 content_metadata 중복 제거
-      expect(query).toContain(
-        'NOT EXISTS (SELECT 1 FROM content_metadata cm2 WHERE cm2.content_id = c.id)',
+      const [query, params] = mockDataSource.query.mock.calls[0] as [
+        string,
+        unknown[],
+      ];
+      const used = new Set(
+        [...query.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])),
+      );
+      expect([...used].sort((a, b) => a - b)).toEqual(
+        params.map((_, index) => index + 1),
       );
     });
 

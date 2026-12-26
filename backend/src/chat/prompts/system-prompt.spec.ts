@@ -57,7 +57,9 @@ describe('buildSystemPrompt', () => {
   });
 
   it('유사도 0인 후보는 유사도 텍스트를 포함하지 않아야 한다', () => {
-    const candidates = makeCandidates([{ similarity: 0, title: 'KOBIS작품' }]);
+    const candidates = makeCandidates([
+      { similarity: 0, title: '점수없는작품' },
+    ]);
     const prompt = buildSystemPrompt(
       emptyContext,
       [],

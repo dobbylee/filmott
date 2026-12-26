@@ -186,33 +186,55 @@ describeWithDb('content search integration', () => {
     );
   });
 
-  it('metadata 결과를 KOBIS fallback보다 우선해야 한다', async () => {
+  it('metadata가 있는 작품을 먼저, 볼 수 있거나 한국 작품인 저장 작품을 다음에 반환하고 순위 기록만 있는 작품은 빼야 한다', async () => {
     const fixtures = createIntegrationFixtures(dataSource);
-    const metadataContent = await fixtures.content({
-      title: '메타데이터 작품',
-      tmdbId: 430001,
-      posterUrl: '/metadata.jpg',
+    const work = (
+      tmdbId: number,
+      title: string,
+      overrides: Parameters<typeof fixtures.content>[0],
+    ) =>
+      fixtures.content({
+        tmdbId,
+        title,
+        posterUrl: '/poster.jpg',
+        originCountry: 'US',
+        overview: `${title} 줄거리`,
+        ...overrides,
+      });
+    const withMetadata = await work(430001, '메타데이터 작품', {
       originCountry: 'KR',
       voteCount: 1,
     });
+    const streaming = await work(430002, '제공 정보 작품', {
+      watchProviders: netflixProviders,
+      voteCount: 5000,
+    });
+    const korean = await work(430003, '한국 작품', {
+      originCountry: 'KR',
+      voteCount: 1,
+    });
+    const rankedOnly = await work(430004, '순위만 있는 작품', {
+      voteCount: 9000,
+    });
+    const rankedOnlyWithMetadata = await work(
+      430005,
+      '순위와 설명만 있는 작품',
+      {
+        voteCount: 9000,
+      },
+    );
     await fixtures.contentMetadata({
-      contentId: metadataContent.id,
+      contentId: withMetadata.id,
       description: '메타데이터 기반 설명',
       embedding: createVectorLiteral(1536, 0.01),
     });
-    const kobisContent = await fixtures.content({
-      title: 'KOBIS fallback 작품',
-      tmdbId: 430002,
-      posterUrl: '/kobis.jpg',
-      originCountry: 'US',
-      overview: 'KOBIS fallback 줄거리',
-      voteCount: 5000,
+    await fixtures.contentMetadata({
+      contentId: rankedOnlyWithMetadata.id,
+      embedding: createVectorLiteral(1536, 0.01),
     });
-    await fixtures.ranking({
-      contentId: kobisContent.id,
-      title: kobisContent.title,
-      source: 'kobis',
-    });
+    // 예전 박스오피스 기록은 후보에 넣지도, 다음 순위에서 빼지도 않는다.
+    for (const { id } of [streaming, rankedOnly, rankedOnlyWithMetadata])
+      await fixtures.ranking({ contentId: id, source: 'kobis' });
 
     const result = await service.searchWithFilters(
       '영화 추천',
@@ -223,11 +245,20 @@ describeWithDb('content search integration', () => {
     );
 
     expect(result.map((item) => item.contentId)).toEqual([
-      metadataContent.id,
-      kobisContent.id,
+      withMetadata.id,
+      streaming.id,
+      korean.id,
     ]);
-    expect(result[0].description).toBe('메타데이터 기반 설명');
-    expect(result[1].description).toBe('KOBIS fallback 줄거리');
+    expect(result.map((item) => item.description)).toEqual([
+      '메타데이터 기반 설명',
+      '제공 정보 작품 줄거리',
+      '한국 작품 줄거리',
+    ]);
+    expect(
+      (await service.searchSimilar('추천', 10, [], embedding)).map(
+        (item) => item.contentId,
+      ),
+    ).toEqual([withMetadata.id]);
   });
 
   it('임베딩 생성 실패 시 인기도 기반 fallback으로 반환해야 한다', async () => {

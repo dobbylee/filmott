@@ -234,14 +234,14 @@ describe('추천 검색·참조 작품 실제 HTTP·DB 계약', () => {
   }
 
   it.each([true, false])(
-    'KOBIS 이력은 작품당 한 후보만 차지하고 제외·limit·최종 후보수를 유지해야 한다 (metadata=%s)',
+    '순위 기록이 여러 건이어도 작품당 한 후보만 차지하고 제외·limit·최종 후보수를 유지해야 한다 (metadata=%s)',
     async (withMetadata) => {
       for (let index = 0; index < 8; index++) {
         const content = await fixtures.content({
           tmdbId: 201 + index,
           title: `서로 다른 후보 ${index}`,
           posterUrl: '/candidate.jpg',
-          originCountry: 'US',
+          originCountry: 'KR',
           watchProviders: null,
           voteCount: index === 0 ? 10000 : 10 + index,
           adult: index === 7,
