@@ -7,6 +7,11 @@ import {
   SanitizedExternalApiError,
   summarizeExternalApiError,
 } from '../../common/external-api-error.util';
+import {
+  tmdbFailureOutcome,
+  tmdbRequestKind,
+  type TmdbRequestObserver,
+} from './tmdb-request';
 
 export interface TmdbSearchResult {
   page: number;
@@ -137,7 +142,14 @@ function sleep(ms: number): Promise<void> {
 export class TmdbService {
   private readonly logger = new Logger(TmdbService.name);
 
+  private requestObserver?: TmdbRequestObserver;
+
   constructor(private readonly httpService: HttpService) {}
+
+  /** 지표용. 실제로 보낸 HTTP 요청이 끝날 때마다 부른다. integrations는 계측 모듈에 의존하지 않는다. */
+  observeRequests(observer: TmdbRequestObserver): void {
+    this.requestObserver = observer;
+  }
 
   /**
    * TMDB 요청의 유일한 통로. 응답을 끝까지 받지 못했거나 5xx면 한 번 다시 시도한다.
@@ -151,14 +163,22 @@ export class TmdbService {
     config?: AxiosRequestConfig,
   ): Promise<T> {
     const signal = config?.signal as AbortSignal | undefined;
+    const kind = tmdbRequestKind(path);
 
     for (let attempt = 0; ; attempt += 1) {
+      // 이미 취소된 요청은 axios가 내보내지 않으므로 세지 않는다.
+      const sent = !signal?.aborted;
       try {
         const { data } = await firstValueFrom(
           this.httpService.get<T>(path, config),
         );
+        this.requestObserver?.(kind, 'succeeded');
         return data;
       } catch (error) {
+        if (sent && isAxiosError(error)) {
+          const outcome = tmdbFailureOutcome(error.response?.status);
+          this.requestObserver?.(kind, outcome);
+        }
         signal?.throwIfAborted();
         if (!isAxiosError(error)) throw error;
 
