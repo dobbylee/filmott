@@ -57,8 +57,12 @@ export function personMetadataDescription(
 
 const DESCRIPTION_MAX_LENGTH = 160;
 const TITLE_MAX_OTTS = 2;
-// 오래 갱신되지 않은 OTT 정보는 틀릴 수 있어 검색 문구에서 뺀다. 모음 페이지와 같은 기준이다.
-const OTT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * 오래 갱신되지 않은 OTT 정보는 틀릴 수 있어 검색 문구에서 뺀다.
+ * [동기화 주의]
+ * 백엔드 backend/src/contents/services/content-indexing.service.ts의 PROVIDER_MAX_AGE_DAYS(OTT 모음)와 같아야 한다.
+ */
+const OTT_MAX_AGE_MS = 37 * 24 * 60 * 60 * 1000;
 
 type SearchMetadataContent = Pick<ContentDetail, 'title'> &
   Partial<

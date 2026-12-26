@@ -58,8 +58,8 @@ describe('contentSearchMetadata', () => {
   });
 
   it.each([
-    [29, true],
-    [31, false],
+    [36, true],
+    [38, false],
   ])('OTT 정보가 %i일 전 것이면 문구에 쓰는지가 %s여야 한다', (days, used) => {
     const { title, description } = contentSearchMetadata(
       { ...parasite, updatedAt: daysAgo(days) },

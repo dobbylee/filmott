@@ -321,7 +321,12 @@ describeWithDb('contents indexability integration', () => {
         releaseDate: new Date('2010-01-01T00:00:00.000Z'),
         watchProviders: watchProviders('flatrate', 97, NETFLIX),
       };
-      await fixtures.content({ ...common, tmdbId: 1, voteCount: 10 });
+      await fixtures.content({
+        ...common,
+        tmdbId: 1,
+        voteCount: 10,
+        updatedAt: daysAgo(36),
+      });
       await fixtures.content({ ...common, tmdbId: 2, voteCount: 9000 });
       await fixtures.content({
         ...common,
