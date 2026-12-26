@@ -6,7 +6,7 @@
 filmott는 영화와 TV/OTT 작품을 탐색하고, 감상 기록과 리뷰를 남기며,
 대화형 AI 추천으로 다음 작품을 찾는 서비스
 
-국내 박스오피스와 글로벌 트렌드, 작품·인물 정보, OTT 제공처를 한곳에서
+국내 OTT 인기작과 공개 예정작, 작품·인물 정보, OTT 제공처를 한곳에서
 확인할 수 있습니다. 로그인한 사용자는 자신의 감상 이력과 구독 OTT를 바탕으로
 개인화된 추천을 받을 수 있습니다.
 
@@ -25,7 +25,7 @@ filmott는 영화와 TV/OTT 작품을 탐색하고, 감상 기록과 리뷰를 �
 ### AI 추천
 
 홈의 채팅에서 자연어로 원하는 작품을 요청할 수 있습니다. filmott는 질문의
-의도를 구조화한 뒤 콘텐츠 메타데이터, 랭킹, 벡터 유사도, 사용자의 감상 이력과
+의도를 구조화한 뒤 콘텐츠 메타데이터, 인기도, 벡터 유사도, 사용자의 감상 이력과
 구독 OTT를 조합해 후보를 검색합니다.
 
 응답은 Server-Sent Events로 스트리밍되며, 추천 카드는 AI가 임의로 만든 작품이
@@ -47,7 +47,7 @@ Google, Kakao, Naver 계정으로 로그인할 수 있습니다. 작품을 `보�
 - 감상 상태, 감상일, 별점, 리뷰, 댓글, 좋아요 기록
 - Google·Kakao·Naver OAuth 로그인과 공개 프로필
 - 반응형 웹, PWA, 검색 엔진용 메타데이터·사이트맵 지원
-- 관리자용 사용자·성인 콘텐츠·랭킹 데이터 관리
+- 관리자용 사용자·성인 콘텐츠 관리와 OTT 인기작 갱신
 
 ## 기술 구성
 
@@ -57,7 +57,7 @@ Google, Kakao, Naver 계정으로 로그인할 수 있습니다. 작품을 `보�
 | Backend | NestJS 11, TypeORM 0.3, Node.js 24 |
 | Database | PostgreSQL 18, pgvector 0.8 |
 | AI/Search | OpenAI, Structured Outputs, SSE, PostgreSQL filter search, vector similarity |
-| External services | TMDB, KOBIS, Streaming Availability API, Google·Kakao·Naver OAuth, Cloudflare R2 |
+| External services | TMDB, Streaming Availability API, Google·Kakao·Naver OAuth, Cloudflare R2 |
 | Infrastructure | Docker Compose, Nginx, Cloudflare, blue-green deployment |
 | Observability | Sentry, Google Analytics |
 | Testing | Jest, Vitest, Testing Library, MSW, Playwright |
@@ -72,8 +72,8 @@ Google, Kakao, Naver 계정으로 로그인할 수 있습니다. 작품을 `보�
 경로는 프록시 버퍼링을 비활성화해 생성 중인 응답을 스트리밍합니다.
 
 NestJS는 인증·콘텐츠·추천·리뷰와 감상 기록을 처리하고, PostgreSQL과 pgvector를
-업무 데이터 저장과 추천 후보 검색에 사용합니다. OpenAI, TMDB·KOBIS, OAuth
-제공사, Cloudflare R2와의 연동도 backend에서 담당합니다.
+업무 데이터 저장과 추천 후보 검색에 사용합니다. OpenAI, TMDB, Streaming
+Availability API, OAuth 제공사, Cloudflare R2와의 연동도 backend에서 담당합니다.
 
 Next.js의 서버 측 API 조회와 backend의 프론트엔드 캐시 갱신은 같은 슬롯의
 내부 주소로 직접 연결합니다. 캐시 갱신용 내부 경로는 Nginx에서 외부 접근을
