@@ -301,6 +301,12 @@
   },
   {
     "method": "POST",
+    "path": "/api/contents/:type/:tmdbId/refresh",
+    "guards": ["ClientIpThrottlerGuard"],
+    "roles": []
+  },
+  {
+    "method": "POST",
     "path": "/api/contents/adult/block-person/:personId",
     "guards": ["JwtAuthGuard", "RolesGuard"],
     "roles": ["ADMIN"]

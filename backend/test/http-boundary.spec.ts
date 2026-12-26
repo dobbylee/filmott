@@ -228,6 +228,28 @@ describe('HTTP boundary smoke', () => {
     expect(contentRepo.findOne).not.toHaveBeenCalled();
   });
 
+  it('작품 갱신 요청은 저장된 작품만 확인하고 방문자마다 1분에 60회까지 허용해야 한다', async () => {
+    contentRepo.findOne.mockResolvedValue(null);
+    const refresh = (path: string) => requestMemory('POST', path);
+    expect((await refresh('/api/contents/person/1/refresh')).status).toBe(400);
+    expect((await refresh('/api/contents/movie/nope/refresh')).status).toBe(
+      400,
+    );
+
+    // 위의 잘못된 요청 2회도 제한에 센다.
+    for (let count = 2; count < 60; count += 1) {
+      expect(await refresh('/api/contents/movie/1/refresh')).toEqual({
+        status: 204,
+        body: '',
+      });
+    }
+    expect((await refresh('/api/contents/movie/1/refresh')).status).toBe(429);
+
+    expect(contentRepo.findOne).toHaveBeenCalledTimes(58);
+    expect(tmdbService.getDetails).not.toHaveBeenCalled();
+    expect(contentRepo.save).not.toHaveBeenCalled();
+  });
+
   it('관련 작품 limit은 1에서 6 사이의 정수만 허용해야 한다', async () => {
     const outOfRange = await requestMemory(
       'GET',

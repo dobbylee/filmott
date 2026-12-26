@@ -43,7 +43,17 @@ export const GENRE_NAME_MAP: Record<number, string> = {
 };
 
 /**
- * 콘텐츠 상세 정보 캐시 TTL (24시간)
+ * 저장한 작품 상세를 다시 확인하는 간격 (72시간)
  * watchProviders, credits 등 부가 정보의 DB 캐시 유효 기간
+ *
+ * [동기화 주의]
+ * 이 기간이 지난 작품은 브라우저가 갱신을 요청한다.
+ * 프론트엔드 frontend/src/components/content/ContentDetailRefresher.tsx의 값과 같아야 한다.
  */
 export const CONTENT_DETAIL_TTL_MS = 72 * 60 * 60 * 1000;
+
+/**
+ * 상세 조회(서버 렌더링)만으로도 갱신하는 기준 (30일)
+ * 조회 대부분이 JavaScript를 실행하지 않는 봇이라 더 길게 둔다.
+ */
+export const CONTENT_DETAIL_READ_REFRESH_MS = 30 * 24 * 60 * 60 * 1000;

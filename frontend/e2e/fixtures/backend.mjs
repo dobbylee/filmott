@@ -273,6 +273,15 @@ const server = createServer((request, response) => {
     return;
   }
 
+  if (
+    request.method === 'POST' &&
+    /^\/api\/contents\/movie\/\d+\/refresh$/.test(url.pathname)
+  ) {
+    response.writeHead(204);
+    response.end();
+    return;
+  }
+
   if (request.method === 'POST' && url.pathname === '/api/reviews') {
     request.resume();
     request.on('end', () => {
