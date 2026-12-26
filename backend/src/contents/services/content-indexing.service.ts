@@ -9,7 +9,9 @@ const PROVIDER_POPULAR_LIMIT = 60;
 const PROVIDER_RECENT_LIMIT = 20;
 const PROVIDER_RECENT_DAYS = 365;
 // 제공 정보가 오래된 작품은 "구독으로 볼 수 있다"고 소개하지 않는다.
-const PROVIDER_MAX_AGE_DAYS = 30;
+// 봇만 찾는 작품은 30일(CONTENT_DETAIL_READ_REFRESH_MS)이 지난 뒤의 조회에서 갱신되므로,
+// 그 조회가 오기 전에 목록에서 빠지지 않도록 일주일을 더 둔다.
+const PROVIDER_MAX_AGE_DAYS = 37;
 const GOOGLE_PROVIDER_HIGH_MIN_VOTE_COUNT = 2_000;
 const GOOGLE_PROVIDER_MID_MIN_VOTE_COUNT = 1_000;
 

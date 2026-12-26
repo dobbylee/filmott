@@ -338,7 +338,7 @@ describeWithDb('contents indexability integration', () => {
         { overview: ' ' },
         { posterUrl: undefined },
         { releaseDate: daysAgo(-30) },
-        { updatedAt: daysAgo(31) },
+        { updatedAt: daysAgo(38) },
       ];
       for (const [index, override] of excluded.entries()) {
         await fixtures.content({
