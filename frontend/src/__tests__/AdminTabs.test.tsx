@@ -11,12 +11,8 @@ vi.mock('@/components/admin/UserManagement', () => ({
   default: () => <h2>유저 관리</h2>,
 }));
 
-vi.mock('@/components/admin/RankingRefresh', () => ({
-  default: () => <section>랭킹 갱신</section>,
-}));
-
-vi.mock('@/components/admin/UnmatchedPosters', () => ({
-  default: () => <section>매칭 안 된 포스터</section>,
+vi.mock('@/components/admin/HighlightsRefresh', () => ({
+  default: () => <section>OTT 인기작 갱신</section>,
 }));
 
 vi.mock('@/components/admin/ContentManagement', () => ({
@@ -32,7 +28,7 @@ describe('AdminTabs', () => {
     render(<AdminTabs />);
 
     expect(screen.getByRole('button', { name: '유저 관리' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '랭킹 관리' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'OTT 인기작' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '콘텐츠 관리' })).toBeInTheDocument();
   });
 
@@ -45,14 +41,14 @@ describe('AdminTabs', () => {
     });
   });
 
-  it('랭킹 관리 탭 클릭 시 랭킹 관련 컴포넌트를 렌더링해야 한다', async () => {
+  it('OTT 인기작 탭 클릭 시 갱신 컴포넌트를 렌더링해야 한다', async () => {
     const user = userEvent.setup();
     render(<AdminTabs />);
 
-    await user.click(screen.getByText('랭킹 관리', { selector: 'button' }));
+    await user.click(screen.getByText('OTT 인기작', { selector: 'button' }));
 
     await waitFor(() => {
-      expect(screen.getByText('랭킹 갱신')).toBeInTheDocument();
+      expect(screen.getByText('OTT 인기작 갱신')).toBeInTheDocument();
     });
   });
 
@@ -76,11 +72,11 @@ describe('AdminTabs', () => {
       expect(screen.getByText('유저 관리', { selector: 'h2' })).toBeInTheDocument();
     });
 
-    // 랭킹 관리로 전환
-    await user.click(screen.getByText('랭킹 관리', { selector: 'button' }));
+    // OTT 인기작으로 전환
+    await user.click(screen.getByText('OTT 인기작', { selector: 'button' }));
 
     await waitFor(() => {
-      expect(screen.getByText('랭킹 갱신')).toBeInTheDocument();
+      expect(screen.getByText('OTT 인기작 갱신')).toBeInTheDocument();
       expect(screen.queryByText('유저 관리', { selector: 'h2' })).not.toBeInTheDocument();
     });
 
@@ -89,7 +85,7 @@ describe('AdminTabs', () => {
 
     await waitFor(() => {
       expect(screen.getByText('콘텐츠 관리', { selector: 'h2' })).toBeInTheDocument();
-      expect(screen.queryByText('랭킹 갱신')).not.toBeInTheDocument();
+      expect(screen.queryByText('OTT 인기작 갱신')).not.toBeInTheDocument();
     });
   });
 
@@ -97,10 +93,10 @@ describe('AdminTabs', () => {
     const user = userEvent.setup();
     render(<AdminTabs />);
 
-    // 랭킹 관리로 전환
-    await user.click(screen.getByText('랭킹 관리', { selector: 'button' }));
+    // OTT 인기작으로 전환
+    await user.click(screen.getByText('OTT 인기작', { selector: 'button' }));
     await waitFor(() => {
-      expect(screen.getByText('랭킹 갱신')).toBeInTheDocument();
+      expect(screen.getByText('OTT 인기작 갱신')).toBeInTheDocument();
     });
 
     // 유저 관리로 복귀
