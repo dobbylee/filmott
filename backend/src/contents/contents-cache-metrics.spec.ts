@@ -30,8 +30,7 @@ describe('contents cache 크기 계측', () => {
   };
   const tmdb = {
     getDetails: jest.fn(),
-    getPersonDetail: jest.fn(),
-    getPersonCredits: jest.fn(),
+    getPerson: jest.fn(),
   };
   let registry: MetricsRegistry;
   let person: PersonCatalogService;
@@ -98,8 +97,9 @@ describe('contents cache 크기 계측', () => {
       id,
       name: 'x'.repeat(3 * 1024 * 1024),
     });
-    tmdb.getPersonDetail.mockImplementation((id: number) =>
-      Promise.resolve(detail(id)),
+    const credits = { cast: [], crew: [] };
+    tmdb.getPerson.mockImplementation((id: number) =>
+      Promise.resolve({ detail: detail(id), credits }),
     );
     await person.getPersonDetail(1);
     await person.getPersonDetail(2);
@@ -114,12 +114,9 @@ describe('contents cache 크기 계측', () => {
       jsonBytes(detail(2)) + jsonBytes(detail(3)),
     );
 
-    const credits = { cast: [], crew: [] };
-    tmdb.getPersonCredits.mockResolvedValue(credits);
-    queryBuilder.getRawMany.mockResolvedValue([]);
-    await person.getPersonCredits(10);
-    expect(await entries('person_credits')).toBe(1);
-    expect(await bytes('person_credits')).toBe(jsonBytes(credits));
+    // 출연작은 함께 받지만 예산이 따로라 상세가 빠져도 남는다.
+    expect(await entries('person_credits')).toBe(3);
+    expect(await bytes('person_credits')).toBe(3 * jsonBytes(credits));
 
     // 만료만으로는 메모리에서 빠지지 않는다. 정리 cron이 지워야 줄어든다.
     jest.advanceTimersByTime(73 * HOUR);

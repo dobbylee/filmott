@@ -9,8 +9,10 @@ import { Cron } from '@nestjs/schedule';
 import {
   TmdbNotFoundError,
   TmdbService,
+  TmdbPerson,
   TmdbPersonDetail,
   TmdbPersonCredit,
+  TmdbPersonCreditsResult,
 } from '../../integrations/tmdb/tmdb.service';
 import { ExternalApiUnavailableException } from '../../common/external-api-error.util';
 import { AdultContentService } from './adult-content.service';
@@ -32,10 +34,13 @@ export class PersonCatalogService {
     PERSON_CACHE_MAX_ENTRIES,
     PERSON_DETAIL_CACHE_MAX_BYTES,
   );
-  private readonly personCreditsCache = new PersonCache<{
-    cast: TmdbPersonCredit[];
-    crew: TmdbPersonCredit[];
-  }>(PERSON_CACHE_MAX_ENTRIES, PERSON_CREDITS_CACHE_MAX_BYTES);
+  private readonly personCreditsCache =
+    new PersonCache<TmdbPersonCreditsResult>(
+      PERSON_CACHE_MAX_ENTRIES,
+      PERSON_CREDITS_CACHE_MAX_BYTES,
+    );
+  /** 인물 화면은 상세와 출연작을 동시에 조회하므로 진행 중인 TMDB 요청을 함께 쓴다. */
+  private readonly loadingPersons = new Map<number, Promise<TmdbPerson>>();
 
   /** 지표용. 만료됐지만 아직 정리되지 않은 항목도 메모리에 있으므로 함께 센다. */
   personCacheSizes(): Record<
@@ -64,12 +69,7 @@ export class PersonCatalogService {
     }
 
     try {
-      const data = await this.tmdbService.getPersonDetail(personId);
-      this.personDetailCache.set(personId, {
-        data,
-        expiresAt: Date.now() + PERSON_CACHE_TTL_MS,
-      });
-      return data;
+      return (await this.loadPerson(personId)).detail;
     } catch (error) {
       if (error instanceof TmdbNotFoundError) {
         throw new NotFoundException(`인물을 찾을 수 없습니다: ${personId}`);
@@ -88,21 +88,14 @@ export class PersonCatalogService {
   /**
    * 인물 필모그래피 (movie/tv만, 최신순 정렬, 72시간 TTL 캐시)
    */
-  async getPersonCredits(personId: number): Promise<{
-    cast: TmdbPersonCredit[];
-    crew: TmdbPersonCredit[];
-  }> {
-    let raw: { cast: TmdbPersonCredit[]; crew: TmdbPersonCredit[] };
+  async getPersonCredits(personId: number): Promise<TmdbPersonCreditsResult> {
+    let raw: TmdbPersonCreditsResult;
     const cached = this.personCreditsCache.get(personId);
     if (cached && Date.now() < cached.expiresAt) {
       raw = cached.data;
     } else {
       try {
-        raw = await this.tmdbService.getPersonCredits(personId);
-        this.personCreditsCache.set(personId, {
-          data: raw,
-          expiresAt: Date.now() + PERSON_CACHE_TTL_MS,
-        });
+        raw = (await this.loadPerson(personId)).credits;
       } catch (error) {
         if (error instanceof TmdbNotFoundError) {
           throw new NotFoundException(`인물을 찾을 수 없습니다: ${personId}`);
@@ -142,6 +135,30 @@ export class PersonCatalogService {
       cast: filterAndSort(raw.cast),
       crew: filterAndSort(raw.crew),
     };
+  }
+
+  /** TMDB에서 상세와 출연작을 한 번에 받아 두 캐시에 넣는다. */
+  private loadPerson(personId: number): Promise<TmdbPerson> {
+    const loading = this.loadingPersons.get(personId);
+    if (loading) return loading;
+
+    const request = this.tmdbService
+      .getPerson(personId)
+      .then((person) => {
+        const expiresAt = Date.now() + PERSON_CACHE_TTL_MS;
+        this.personDetailCache.set(personId, {
+          data: person.detail,
+          expiresAt,
+        });
+        this.personCreditsCache.set(personId, {
+          data: person.credits,
+          expiresAt,
+        });
+        return person;
+      })
+      .finally(() => this.loadingPersons.delete(personId));
+    this.loadingPersons.set(personId, request);
+    return request;
   }
 
   @Cron('0 */6 * * *', { name: 'person-cache-cleanup', timeZone: 'Asia/Seoul' })

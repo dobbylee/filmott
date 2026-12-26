@@ -113,6 +113,11 @@ export interface TmdbPersonCreditsResult {
   crew: TmdbPersonCredit[];
 }
 
+export interface TmdbPerson {
+  detail: TmdbPersonDetail;
+  credits: TmdbPersonCreditsResult;
+}
+
 const TMDB_RETRY_COUNT = 1;
 const TMDB_RETRY_DELAY_MS = 250;
 
@@ -292,10 +297,17 @@ export class TmdbService {
     return data.results?.KR ?? null;
   }
 
-  async getPersonDetail(personId: number): Promise<TmdbPersonDetail> {
-    return this.request<TmdbPersonDetail>(`/person/${personId}`, {
-      params: { language: 'ko-KR' },
+  /** 인물 상세와 출연작을 요청 한 번으로 받는다. */
+  async getPerson(personId: number): Promise<TmdbPerson> {
+    const { combined_credits: credits, ...detail } = await this.request<
+      TmdbPersonDetail & { combined_credits?: TmdbPersonCreditsResult }
+    >(`/person/${personId}`, {
+      params: { language: 'ko-KR', append_to_response: 'combined_credits' },
     });
+    return {
+      detail,
+      credits: credits ?? (await this.getPersonCredits(personId)),
+    };
   }
 
   async getPersonCredits(personId: number): Promise<TmdbPersonCreditsResult> {

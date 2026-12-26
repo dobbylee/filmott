@@ -23,6 +23,14 @@ const unavailable = (status: 502 | 504) =>
     message: 'fixture',
   });
 
+const tmdbPerson = ({
+  detail = { id: 1, name: '인물' },
+  credits = { cast: [], crew: [] },
+}: {
+  detail?: object;
+  credits?: object;
+}) => ({ detail, credits });
+
 describe('콘텐츠 책임별 서비스 계약', () => {
   let catalogService: ContentCatalogService;
   let indexingService: ContentIndexingService;
@@ -60,7 +68,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
     searchMulti: jest.fn(),
     searchByType: jest.fn(),
     discoverByFilters: jest.fn(),
-    getPersonDetail: jest.fn(),
+    getPerson: jest.fn(),
     getPersonCredits: jest.fn(),
   };
 
@@ -863,7 +871,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
   });
 
   describe('getPersonDetail', () => {
-    it('tmdbService.getPersonDetail에 위임해야 한다', async () => {
+    it('TMDB에서 받은 인물 상세를 돌려줘야 한다', async () => {
       const personData = {
         id: 17419,
         name: 'Bryan Cranston',
@@ -873,16 +881,18 @@ describe('콘텐츠 책임별 서비스 계약', () => {
         place_of_birth: 'Hollywood, California, USA',
         known_for_department: 'Acting',
       };
-      mockTmdbService.getPersonDetail.mockResolvedValue(personData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ detail: personData }),
+      );
 
       const result = await personService.getPersonDetail(17419);
 
-      expect(mockTmdbService.getPersonDetail).toHaveBeenCalledWith(17419);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledWith(17419);
       expect(result).toEqual(personData);
     });
 
     it('TMDB 인물 상세가 404이면 NotFoundException으로 변환해야 한다', async () => {
-      mockTmdbService.getPersonDetail.mockRejectedValueOnce(
+      mockTmdbService.getPerson.mockRejectedValueOnce(
         new TmdbNotFoundError('/person/1682487'),
       );
 
@@ -893,7 +903,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
     it('TMDB 인물 상세의 일시 오류는 cache가 없으면 그대로 전달해야 한다', async () => {
       const error = unavailable(502);
-      mockTmdbService.getPersonDetail.mockRejectedValueOnce(error);
+      mockTmdbService.getPerson.mockRejectedValueOnce(error);
 
       await expect(personService.getPersonDetail(17419)).rejects.toBe(error);
     });
@@ -908,7 +918,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
         place_of_birth: 'Hollywood, California, USA',
         known_for_department: 'Acting',
       };
-      mockTmdbService.getPersonDetail.mockResolvedValueOnce(personData);
+      mockTmdbService.getPerson.mockResolvedValueOnce(
+        tmdbPerson({ detail: personData }),
+      );
       await personService.getPersonDetail(17419);
 
       const detailCache = (
@@ -922,12 +934,12 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = detailCache.get(17419);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonDetail.mockRejectedValueOnce(unavailable(504));
+      mockTmdbService.getPerson.mockRejectedValueOnce(unavailable(504));
 
       const result = await personService.getPersonDetail(17419);
 
       expect(result).toEqual(personData);
-      expect(mockTmdbService.getPersonDetail).toHaveBeenCalledTimes(2);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(2);
     });
 
     it('연결 실패면 만료된 stale cache를 반환해야 한다', async () => {
@@ -940,7 +952,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
         place_of_birth: 'Hollywood, California, USA',
         known_for_department: 'Acting',
       };
-      mockTmdbService.getPersonDetail.mockResolvedValueOnce(personData);
+      mockTmdbService.getPerson.mockResolvedValueOnce(
+        tmdbPerson({ detail: personData }),
+      );
       await personService.getPersonDetail(17419);
 
       const detailCache = (
@@ -954,18 +968,66 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = detailCache.get(17419);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonDetail.mockRejectedValueOnce(unavailable(502));
+      mockTmdbService.getPerson.mockRejectedValueOnce(unavailable(502));
 
       const result = await personService.getPersonDetail(17419);
 
       expect(result).toEqual(personData);
-      expect(mockTmdbService.getPersonDetail).toHaveBeenCalledTimes(2);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('인물 상세와 출연작을 함께 받기', () => {
+    const detail = { id: 5, name: '배우' };
+    const credits = { cast: [{ id: 1, media_type: 'movie' }], crew: [] };
+
+    it('동시에 조회하면 TMDB 요청 하나를 함께 써야 한다', async () => {
+      mockQueryBuilder.getRawMany.mockResolvedValue([]);
+      mockTmdbService.getPerson.mockResolvedValue({ detail, credits });
+
+      const results = await Promise.all([
+        personService.getPersonDetail(5),
+        personService.getPersonCredits(5),
+        personService.getPersonDetail(5),
+      ]);
+
+      expect(results).toEqual([detail, credits, detail]);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(1);
+    });
+
+    it('한쪽을 조회하면 다른 쪽도 cache에서 답해야 한다', async () => {
+      mockQueryBuilder.getRawMany.mockResolvedValue([]);
+      mockTmdbService.getPerson.mockResolvedValue({ detail, credits });
+
+      await personService.getPersonCredits(5);
+
+      expect(await personService.getPersonDetail(5)).toEqual(detail);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(1);
+    });
+
+    it('실패한 요청은 함께 기다린 조회에만 전하고 다음 조회에서 다시 요청해야 한다', async () => {
+      const error = unavailable(504);
+      mockTmdbService.getPerson.mockRejectedValueOnce(error);
+
+      const failed = await Promise.allSettled([
+        personService.getPersonDetail(5),
+        personService.getPersonCredits(5),
+      ]);
+      expect(failed).toEqual([
+        { status: 'rejected', reason: error },
+        { status: 'rejected', reason: error },
+      ]);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(1);
+
+      mockTmdbService.getPerson.mockResolvedValue({ detail, credits });
+      expect(await personService.getPersonDetail(5)).toEqual(detail);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(2);
     });
   });
 
   describe('getPersonCredits', () => {
     it('TMDB 인물 크레딧이 404이면 NotFoundException으로 변환해야 한다', async () => {
-      mockTmdbService.getPersonCredits.mockRejectedValueOnce(
+      mockTmdbService.getPerson.mockRejectedValueOnce(
         new TmdbNotFoundError('/person/1682487'),
       );
 
@@ -976,7 +1038,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
     it('TMDB 인물 크레딧의 일시 오류는 cache가 없으면 그대로 전달해야 한다', async () => {
       const error = unavailable(502);
-      mockTmdbService.getPersonCredits.mockRejectedValueOnce(error);
+      mockTmdbService.getPerson.mockRejectedValueOnce(error);
 
       await expect(personService.getPersonCredits(17419)).rejects.toBe(error);
     });
@@ -1001,7 +1063,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
         ],
         crew: [],
       };
-      mockTmdbService.getPersonCredits.mockResolvedValue(creditsData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ credits: creditsData }),
+      );
       mockQueryBuilder.getRawMany.mockResolvedValue([
         { tmdbId: 1, contentType: 'movie' },
       ]);
@@ -1025,7 +1089,7 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       );
       expect(mockQueryBuilder.where.mock.calls[0]).toHaveLength(1);
       expect(mockQueryBuilder.getRawMany).toHaveBeenCalledTimes(1);
-      expect(mockTmdbService.getPersonCredits).toHaveBeenCalledTimes(1);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(1);
       expect(firstResult.cast.map((item) => item.id)).toEqual([2]);
       expect(secondResult.cast.map((item) => item.id)).toEqual([2]);
     });
@@ -1065,11 +1129,13 @@ describe('콘텐츠 책임별 서비스 계약', () => {
           },
         ],
       };
-      mockTmdbService.getPersonCredits.mockResolvedValue(creditsData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ credits: creditsData }),
+      );
 
       const result = await personService.getPersonCredits(17419);
 
-      expect(mockTmdbService.getPersonCredits).toHaveBeenCalledWith(17419);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledWith(17419);
       // cast should be sorted: 2024 > 2010 > no date
       expect(result.cast).toHaveLength(3);
       expect(result.cast[0].id).toBe(2); // 2024
@@ -1094,7 +1160,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
         ],
         crew: [],
       };
-      mockTmdbService.getPersonCredits.mockResolvedValue(creditsData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ credits: creditsData }),
+      );
 
       const result = await personService.getPersonCredits(100);
 
@@ -1117,7 +1185,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       };
 
       mockContentRepo.find.mockResolvedValue([]);
-      mockTmdbService.getPersonCredits.mockResolvedValueOnce(creditsData);
+      mockTmdbService.getPerson.mockResolvedValueOnce(
+        tmdbPerson({ credits: creditsData }),
+      );
       await personService.getPersonCredits(100);
 
       const creditsCache = (
@@ -1131,13 +1201,13 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = creditsCache.get(100);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonCredits.mockRejectedValueOnce(unavailable(504));
+      mockTmdbService.getPerson.mockRejectedValueOnce(unavailable(504));
 
       const result = await personService.getPersonCredits(100);
 
       expect(result.cast).toHaveLength(1);
       expect(result.cast[0].id).toBe(1);
-      expect(mockTmdbService.getPersonCredits).toHaveBeenCalledTimes(2);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(2);
     });
 
     it('크레딧 연결 실패면 만료된 stale cache를 사용해야 한다', async () => {
@@ -1155,7 +1225,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       };
 
       mockContentRepo.find.mockResolvedValue([]);
-      mockTmdbService.getPersonCredits.mockResolvedValueOnce(creditsData);
+      mockTmdbService.getPerson.mockResolvedValueOnce(
+        tmdbPerson({ credits: creditsData }),
+      );
       await personService.getPersonCredits(100);
 
       const creditsCache = (
@@ -1169,13 +1241,13 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       const cached = creditsCache.get(100);
       if (cached) cached.expiresAt = Date.now() - 1000;
 
-      mockTmdbService.getPersonCredits.mockRejectedValueOnce(unavailable(502));
+      mockTmdbService.getPerson.mockRejectedValueOnce(unavailable(502));
 
       const result = await personService.getPersonCredits(100);
 
       expect(result.cast).toHaveLength(1);
       expect(result.cast[0].id).toBe(1);
-      expect(mockTmdbService.getPersonCredits).toHaveBeenCalledTimes(2);
+      expect(mockTmdbService.getPerson).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -2178,12 +2250,16 @@ describe('콘텐츠 책임별 서비스 계약', () => {
     it('만료된 인물 캐시 엔트리를 삭제해야 한다', async () => {
       // 캐시에 만료 엔트리를 채우기 위해 getPersonDetail 호출
       const personData = { id: 1, name: 'Actor 1' };
-      mockTmdbService.getPersonDetail.mockResolvedValue(personData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ detail: personData }),
+      );
       await personService.getPersonDetail(1);
 
       // 캐시 엔트리의 expiresAt을 과거로 설정하기 위해 다시 호출
       const personData2 = { id: 2, name: 'Actor 2' };
-      mockTmdbService.getPersonDetail.mockResolvedValue(personData2);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ detail: personData2 }),
+      );
       await personService.getPersonDetail(2);
 
       // 내부 캐시 접근: personDetailCache에 expiresAt을 강제로 과거로 변경
@@ -2211,7 +2287,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       // blockedIds 캐시용
       mockContentRepo.find.mockResolvedValue([]);
 
-      mockTmdbService.getPersonCredits.mockResolvedValue(creditsData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ credits: creditsData }),
+      );
       await personService.getPersonCredits(10);
       await personService.getPersonCredits(20);
 
@@ -2234,7 +2312,9 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
     it('만료된 엔트리가 없으면 아무것도 삭제하지 않아야 한다', async () => {
       const personData = { id: 5, name: 'Actor 5' };
-      mockTmdbService.getPersonDetail.mockResolvedValue(personData);
+      mockTmdbService.getPerson.mockResolvedValue(
+        tmdbPerson({ detail: personData }),
+      );
       await personService.getPersonDetail(5);
 
       const detailCache = (

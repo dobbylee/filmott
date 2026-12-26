@@ -64,7 +64,7 @@ describe('HTTP boundary smoke', () => {
     getDetails: jest.fn(),
     searchByType: jest.fn(),
     discoverByFilters: jest.fn(),
-    getPersonDetail: jest.fn(),
+    getPerson: jest.fn(),
     getPersonCredits: jest.fn(),
   };
   const revalidateService = {
