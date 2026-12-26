@@ -1,10 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { OpenAIChatClient } from '../integrations/openai/openai-chat.client';
 import { OpenAIEmbeddingClient } from '../integrations/openai/openai-embedding.client';
 import { ContentMetadata } from './content-metadata.entity';
 import { Content } from '../contents/content.entity';
+import {
+  BackgroundTaskMetrics,
+  trackBackground,
+} from '../monitoring/background-task-metrics';
 import type { BatchResult } from './recommendation.types';
 import {
   AI_TEXT_MODEL,
@@ -38,6 +42,7 @@ export class ContentMetadataService {
     private readonly openaiChat: OpenAIChatClient,
     private readonly openaiEmbedding: OpenAIEmbeddingClient,
     private readonly dataSource: DataSource,
+    @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
   isEmbeddingAvailable(): boolean {
@@ -168,6 +173,27 @@ OTT 플랫폼: ${ottNames || '정보 없음'}
     return this.metadataRepo.findOne({
       where: { contentId },
     }) as Promise<ContentMetadata>;
+  }
+
+  /**
+   * 수집한 작품의 metadata를 뒤에서 만든다. 기다리지 않으며, 실패해도 수집 결과에
+   * 영향을 주지 않고 경고만 남긴다.
+   */
+  cacheCollectedInBackground(contentIds: number[]): void {
+    if (contentIds.length === 0) return;
+    trackBackground(this.backgroundTasks, 'ranking_metadata', () =>
+      this.batchCacheByContentIds(contentIds),
+    )
+      .then((result) => {
+        this.logger.log(
+          `Metadata 배치 캐싱 완료: cached=${result.cached}, skipped=${result.skipped}, failed=${result.failed}`,
+        );
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Metadata 배치 캐싱 실패: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
   }
 
   async batchCacheByContentIds(contentIds: number[]): Promise<BatchResult> {

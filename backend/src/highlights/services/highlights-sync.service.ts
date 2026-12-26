@@ -29,6 +29,7 @@ import {
   BackgroundTaskMetrics,
   trackBackground,
 } from '../../monitoring/background-task-metrics';
+import { ContentMetadataService } from '../../recommendation/content-metadata.service';
 import {
   HIGHLIGHT_SERVICES,
   UPCOMING_LIST_KEY,
@@ -65,6 +66,7 @@ export class HighlightsSyncService {
     private readonly contentCatalogService: ContentCatalogService,
     private readonly tmdbService: TmdbService,
     private readonly revalidateService: RevalidateService,
+    private readonly metadataService: ContentMetadataService,
     @Optional() private readonly backgroundTasks?: BackgroundTaskMetrics,
   ) {}
 
@@ -135,6 +137,7 @@ export class HighlightsSyncService {
     ];
 
     let saved = 0;
+    const popularContentIds = new Set<number>();
     const failedLists: string[] = [];
     let firstFailure: Record<string, unknown> | undefined;
     for (const [listKey, collect] of lists) {
@@ -142,6 +145,9 @@ export class HighlightsSyncService {
         const drafts = await collect();
         if (drafts.length > 0) await this.replaceList(listKey, drafts);
         saved += drafts.length;
+        // 공개 예정작은 아직 볼 수 없어 추천 후보로 준비하지 않는다.
+        if (listKey !== UPCOMING_LIST_KEY)
+          drafts.forEach(({ contentId }) => popularContentIds.add(contentId));
       } catch (error) {
         failedLists.push(listKey);
         const summary = {
@@ -166,6 +172,8 @@ export class HighlightsSyncService {
     }
     await this.revalidateService.revalidatePath('/', ['rankings']);
     this.logger.log('OTT 인기작·공개 예정작 저장', { saved, failedLists });
+    // 새 인기작이 AI 추천 후보에 들어오게 한다.
+    this.metadataService.cacheCollectedInBackground([...popularContentIds]);
     return { saved, failedLists };
   }
 

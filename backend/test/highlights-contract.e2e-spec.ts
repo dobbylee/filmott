@@ -5,8 +5,14 @@ import { DataSource } from 'typeorm';
 import type { Content } from '../src/contents/content.entity';
 import { HighlightsSyncService } from '../src/highlights/services/highlights-sync.service';
 import { StreamingHighlight } from '../src/highlights/streaming-highlight.entity';
+import { ContentMetadata } from '../src/recommendation/content-metadata.entity';
+import { ContentMetadataService } from '../src/recommendation/content-metadata.service';
 import { UserRole } from '../src/users/enums/user-role.enum';
 import { createContractApp } from './contracts/contract-app';
+import {
+  completionResponse,
+  embeddingResponse,
+} from './contracts/openai-fixtures';
 import { resetIntegrationDatabase } from './integration/helpers/database';
 import { createIntegrationFixtures } from './integration/helpers/fixtures';
 
@@ -39,6 +45,9 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
   let fixtures: ReturnType<typeof createIntegrationFixtures>;
   let respond: (config: InternalAxiosRequestConfig) => unknown;
   let tokens: { admin: string; user: string };
+  /** metadata 설명 생성 응답. 값을 바꿔 지연·실패를 만든다. */
+  let describeContent: () => Promise<Response>;
+  let metadataBatch: jest.SpyInstance;
   const api = () => request(harness.app.getHttpServer());
 
   /** 순위: `service/show_type`별 tmdbId 목록, 예정작: item_type별 변경 목록 */
@@ -93,8 +102,23 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
       }
       throw new Error(`미등록 fixture: ${path}`);
     };
-    harness = await createContractApp({ http: (config) => respond(config) });
+    describeContent = () => Promise.resolve(completionResponse('작품 설명'));
+    harness = await createContractApp({
+      openaiKey: 'contract-key',
+      http: (config) => respond(config),
+      fetch: (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.endsWith('/v1/chat/completions')) return describeContent();
+        if (url.endsWith('/v1/embeddings'))
+          return Promise.resolve(embeddingResponse('base64'));
+        return Promise.reject(new Error(`미등록 fixture: ${url}`));
+      },
+    });
     db = harness.app.get(DataSource);
+    metadataBatch = jest.spyOn(
+      harness.app.get(ContentMetadataService),
+      'batchCacheByContentIds',
+    );
     await resetIntegrationDatabase(db);
     fixtures = createIntegrationFixtures(db);
     const jwt = harness.app.get(JwtService);
@@ -106,8 +130,15 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
     };
   });
 
+  /** 응답 뒤에도 도는 metadata 저장이 끝나기를 기다린다. */
+  const settleMetadata = () =>
+    Promise.allSettled(
+      metadataBatch.mock.results.map(({ value }) => value as unknown),
+    );
+
   afterEach(async () => {
     try {
+      await settleMetadata();
       expect(harness.unexpected).toEqual([]);
     } finally {
       await harness.close();
@@ -452,6 +483,63 @@ describe('OTT 인기작·공개 예정작 실제 HTTP·수집·DB 계약', () =>
     await api().post('/api/highlights/refresh').expect(401);
     await refresh(tokens.user).expect(403);
     expect(harness.httpCalls).toEqual([]);
+  });
+
+  it('저장한 인기작만 추천 metadata를 만들고 이미 있으면 다시 만들지 않아야 한다', async () => {
+    const existing = await work(1, '이미 준비된 영화');
+    const added = await work(2, '새 인기 영화');
+    await work(3, '공개 예정 영화');
+    await fixtures.contentMetadata({
+      contentId: existing.id,
+      description: '기존 설명',
+    });
+    top['netflix/movie'] = [{ tmdbId: 'movie/1' }, { tmdbId: 'movie/2' }];
+    changes.show = [
+      { tmdbId: 'movie/3', timestamp: at(3), service: { id: 'netflix' } },
+    ];
+
+    const { body } = await refresh().expect(201);
+    await settleMetadata();
+
+    expect(body).toEqual({ saved: 3, failedLists: [] });
+    const saved = await db
+      .getRepository(ContentMetadata)
+      .find({ order: { contentId: 'ASC' } });
+    expect(
+      saved.map(({ contentId, description }) => [contentId, description]),
+    ).toEqual([
+      [existing.id, '기존 설명'],
+      [added.id, '작품 설명'],
+    ]);
+  });
+
+  it('metadata 생성을 기다리지 않고 응답하며, 실패해도 저장한 목록은 남아야 한다', async () => {
+    await work(1, '영화');
+    top['netflix/movie'] = [{ tmdbId: 'movie/1' }];
+    let release: (response: Response) => void = () => {};
+    let markStarted = () => {};
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    describeContent = () => {
+      markStarted();
+      return new Promise<Response>((resolve) => (release = resolve));
+    };
+
+    try {
+      const { body } = await refresh().expect(201);
+      expect(body).toEqual({ saved: 1, failedLists: [] });
+      await started;
+    } finally {
+      release(
+        Response.json(
+          { error: { message: '실패', type: 'invalid_request_error' } },
+          { status: 400 },
+        ),
+      );
+    }
+    await settleMetadata();
+
+    expect(await db.getRepository(ContentMetadata).count()).toBe(0);
+    expect((await read()).popular[0].contents[0].title).toBe('영화');
   });
 
   it('cron은 API 키가 없으면 외부 호출 없이 건너뛰어야 한다', async () => {
