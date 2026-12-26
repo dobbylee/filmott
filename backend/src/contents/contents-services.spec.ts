@@ -14,6 +14,9 @@ import {
 } from '../integrations/tmdb/tmdb.service';
 import { RevalidateService } from '../integrations/frontend-cache/revalidate.service';
 
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
 const unavailable = (status: 502 | 504) =>
   new ExternalApiUnavailableException('TMDB 일시 오류', status, {
     service: 'TMDB',
@@ -443,13 +446,13 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       expect(result.searchIndexable).toBe(false);
     });
 
-    it('TTL 초과 시 캐시를 즉시 반환하고 백그라운드에서 갱신해야 한다', async () => {
+    it('30일을 넘긴 작품은 캐시를 즉시 반환하고 백그라운드에서 갱신해야 한다', async () => {
       const expiredContent = {
         id: 3,
         tmdbId: 789,
         contentType: 'movie',
         title: 'Old Title',
-        updatedAt: new Date(Date.now() - 73 * 60 * 60 * 1000), // 73시간 전 (TTL 72시간 초과)
+        updatedAt: new Date(Date.now() - 31 * DAY_MS),
         watchProviders: { flatrate: [] },
         credits: [],
       };
@@ -478,7 +481,6 @@ describe('콘텐츠 책임별 서비스 계약', () => {
       mockTmdbService.getDetails.mockResolvedValue(tmdbData);
       mockContentRepo.save.mockImplementation((c: any) => Promise.resolve(c));
 
-      // TTL 초과 시 캐시된 데이터를 즉시 반환
       const result = await catalogService.getContentDetail(789, 'movie');
 
       expect(result.title).toBe('Old Title');
@@ -603,6 +605,134 @@ describe('콘텐츠 책임별 서비스 계약', () => {
 
       expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(2);
       expect(catalogService.missingDetailCacheSize()).toBe(0);
+    });
+  });
+
+  describe('저장된 작품 갱신', () => {
+    const stored = (ageMs: number, overrides: Partial<Content> = {}) => ({
+      id: 5,
+      tmdbId: 555,
+      contentType: 'movie',
+      title: '저장된 제목',
+      updatedAt: new Date(Date.now() - ageMs),
+      watchProviders: null,
+      credits: [],
+      ...overrides,
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const read = () => catalogService.getContentDetail(555, 'movie');
+
+    beforeEach(() => {
+      mockTmdbService.getDetails.mockReset();
+      mockTmdbService.getDetails.mockResolvedValue({
+        id: 555,
+        title: '저장된 제목',
+      });
+      mockContentRepo.findOne.mockReset();
+      mockContentRepo.save.mockReset();
+      mockContentRepo.save.mockImplementation((content: Content) =>
+        Promise.resolve(content),
+      );
+    });
+
+    it('받은 정보가 그대로여도 확인한 시각을 저장해야 한다', async () => {
+      const content = stored(31 * DAY_MS);
+      mockContentRepo.findOne.mockResolvedValue(content);
+      const before = Date.now();
+
+      await catalogService.refetchByTmdbId(555, 'movie');
+
+      const [saved] = mockContentRepo.save.mock.lastCall as [Content];
+      expect(saved.updatedAt.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    it('TMDB에서 삭제된 작품은 저장된 정보를 보여 주되 72시간 동안 다시 묻지 않아야 한다', async () => {
+      const now = Date.now();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        mockContentRepo.findOne.mockResolvedValue(stored(31 * DAY_MS));
+        mockTmdbService.getDetails.mockRejectedValue(
+          new TmdbNotFoundError('/movie/555'),
+        );
+
+        for (let count = 0; count < 3; count += 1) {
+          await expect(read()).resolves.toMatchObject({ title: '저장된 제목' });
+          await settle();
+        }
+        expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);
+        // 제공 정보가 최신인 것처럼 보이지 않게 확인 시각은 남기지 않는다.
+        expect(mockContentRepo.save).not.toHaveBeenCalled();
+
+        clock.mockReturnValue(now + 72 * HOUR_MS);
+        await read();
+        await settle();
+        expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(2);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('상세가 비어 있는 작품도 TMDB에서 삭제됐으면 조회마다 다시 묻지 않아야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(stored(0, { credits: null }));
+      mockTmdbService.getDetails.mockRejectedValue(
+        new TmdbNotFoundError('/movie/555'),
+      );
+
+      for (let count = 0; count < 3; count += 1) {
+        await expect(read()).resolves.toMatchObject({
+          title: '저장된 제목',
+          credits: [],
+        });
+      }
+
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);
+    });
+
+    it('일시 오류는 삭제된 작품으로 기억하지 않아야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(stored(31 * DAY_MS));
+      mockTmdbService.getDetails.mockRejectedValue(unavailable(502));
+
+      await read();
+      await settle();
+      await read();
+      await settle();
+
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(2);
+      expect(catalogService.removedDetailCacheSize()).toBe(0);
+    });
+
+    it('직접 다시 받기는 삭제로 기억한 작품도 요청하고, 찾으면 기억을 지워야 한다', async () => {
+      mockContentRepo.findOne.mockResolvedValue(stored(2 * DAY_MS));
+      mockTmdbService.getDetails.mockRejectedValueOnce(
+        new TmdbNotFoundError('/movie/555'),
+      );
+      await expect(
+        catalogService.refetchByTmdbId(555, 'movie'),
+      ).rejects.toThrow(NotFoundException);
+      expect(catalogService.removedDetailCacheSize()).toBe(1);
+
+      await catalogService.refetchByTmdbId(555, 'movie');
+
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(2);
+      expect(catalogService.removedDetailCacheSize()).toBe(0);
+    });
+
+    it('삭제된 작품은 1만 건까지만 기억하고 오래된 것부터 빼야 한다', async () => {
+      mockTmdbService.getDetails.mockRejectedValue(
+        new TmdbNotFoundError('/movie/1'),
+      );
+      const refetch = (tmdbId: number) =>
+        catalogService.refetchByTmdbId(tmdbId, 'movie').catch(() => undefined);
+      for (let tmdbId = 1; tmdbId <= 10_001; tmdbId += 1) await refetch(tmdbId);
+      expect(catalogService.removedDetailCacheSize()).toBe(10_000);
+
+      mockTmdbService.getDetails.mockClear();
+      mockContentRepo.findOne.mockResolvedValue(stored(31 * DAY_MS));
+      await catalogService.getContentDetail(2, 'movie');
+      expect(mockTmdbService.getDetails).not.toHaveBeenCalled();
+      await catalogService.getContentDetail(1, 'movie');
+      expect(mockTmdbService.getDetails).toHaveBeenCalledTimes(1);
+      await settle();
     });
   });
 

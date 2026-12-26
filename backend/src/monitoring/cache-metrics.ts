@@ -7,6 +7,7 @@ import { MetricsRegistry } from './metrics-registry';
  * 프로세스 메모리에 오래 남는 자료구조의 고정된 이름. label 값은 이 목록만 쓴다.
  * person_detail·person_credits: 인물 상세·크레딧 LRU cache(건수·JSON byte 예산)
  * content_missing_detail: TMDB에 없는 작품 상세의 부정 cache(상한 없음, 같은 키 조회 때만 만료 삭제)
+ * content_removed_detail: 저장돼 있지만 TMDB에서 삭제된 작품(1만 건까지, 오래된 것부터 뺀다)
  * adult_blocked_ids: 차단 작품 ID 집합 cache(만료 뒤 다음 조회까지 남는다)
  * related_content: 관련 작품 LRU cache, related_content_in_flight: 같은 작품 동시 조회 중복 제거
  * anonymous_chat_ip: 비로그인 채팅 하루 상한의 IP별 집계(날짜가 바뀐 뒤 첫 요청에서 비운다)
@@ -16,6 +17,7 @@ export const CACHE_NAMES = [
   'person_detail',
   'person_credits',
   'content_missing_detail',
+  'content_removed_detail',
   'adult_blocked_ids',
   'related_content',
   'related_content_in_flight',

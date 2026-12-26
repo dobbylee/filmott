@@ -26,6 +26,7 @@ import {
 import { ContentIndexingService } from './content-indexing.service';
 
 const NEGATIVE_DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const REMOVED_DETAIL_CACHE_LIMIT = 10_000;
 const MAX_TMDB_ID = 20_000_000;
 
 @Injectable()
@@ -41,10 +42,20 @@ export class ContentCatalogService {
 
   private readonly refreshingIds = new Set<string>();
   private readonly missingDetailCache = new Map<string, number>();
+  /**
+   * 저장돼 있지만 TMDB에서 삭제된 작품과 다음 확인 시각. 저장된 정보는 계속 보여 준다.
+   * updated_at은 제공 정보가 최신이라는 뜻으로도 쓰이므로(OTT 모음) 삭제된 작품에는 갱신하지 않는다.
+   */
+  private readonly removedDetailCache = new Map<string, number>();
 
   /** 지표용. 만료됐지만 같은 키로 다시 조회되지 않아 남은 항목도 센다. */
   missingDetailCacheSize(): number {
     return this.missingDetailCache.size;
+  }
+
+  /** 지표용. 만료됐지만 다시 조회되지 않아 남은 항목도 센다. */
+  removedDetailCacheSize(): number {
+    return this.removedDetailCache.size;
   }
 
   /**
@@ -78,7 +89,7 @@ export class ContentCatalogService {
   }
 
   /**
-   * 상세: TTL 이내면 DB 캐시 반환, 초과 시 백그라운드 갱신 + 캐시 즉시 반환
+   * 상세: 저장된 값이 있으면 바로 반환하고, 오래됐으면 백그라운드에서 갱신한다.
    * 캐시 미스(신규 콘텐츠)인 경우만 동기 호출
    */
   async getContentDetail(tmdbId: number, type: 'movie' | 'tv') {
@@ -90,24 +101,15 @@ export class ContentCatalogService {
     });
 
     if (cached && cached.credits !== null) {
-      const age = Date.now() - new Date(cached.updatedAt).getTime();
-
-      if (age < CONTENT_DETAIL_TTL_MS) {
-        // TTL 이내: 캐시 반환
-        return this.toDetailResponse(
-          cached,
-          cached.watchProviders,
-          cached.credits,
-        );
+      if (this.isOlderThan(cached, CONTENT_DETAIL_TTL_MS)) {
+        this.refreshInBackground(tmdbId, type);
       }
+      return this.toDetailResponse(cached);
+    }
 
-      // TTL 초과: 캐시 즉시 반환 + 백그라운드 갱신
-      this.refreshInBackground(tmdbId, type);
-      return this.toDetailResponse(
-        cached,
-        cached.watchProviders,
-        cached.credits,
-      );
+    // 상세가 비어 있어도 TMDB에서 삭제된 작품이면 다시 물어보지 않는다.
+    if (cached && this.isRecentlyRemoved(tmdbId, type)) {
+      return this.toDetailResponse(cached);
     }
 
     // 캐시 미스(신규 콘텐츠): 동기 호출
@@ -128,8 +130,14 @@ export class ContentCatalogService {
     }
   }
 
+  private isOlderThan(content: Content, ageMs: number): boolean {
+    return Date.now() - new Date(content.updatedAt).getTime() >= ageMs;
+  }
+
   private refreshInBackground(tmdbId: number, type: 'movie' | 'tv'): void {
-    const key = `${type}:${tmdbId}`;
+    if (this.isRecentlyRemoved(tmdbId, type)) return;
+
+    const key = this.getDetailCacheKey(tmdbId, type);
     if (this.refreshingIds.has(key)) {
       this.backgroundTasks?.skipped('content_detail_refresh');
       return;
@@ -157,7 +165,7 @@ export class ContentCatalogService {
     );
   }
 
-  /** 저장된 값이 있어도 TMDB에서 새로 받아 저장한다. */
+  /** 저장된 값이 있어도 TMDB에서 새로 받아 저장한다. 기억해 둔 삭제 여부와 관계없이 요청한다. */
   async refetchByTmdbId(
     tmdbId: number,
     type: 'movie' | 'tv',
@@ -171,6 +179,8 @@ export class ContentCatalogService {
       if (!(error instanceof TmdbNotFoundError)) throw error;
       if (rememberMissing) {
         this.rememberMissingDetail(tmdbId, type);
+      } else {
+        this.rememberRemovedDetail(tmdbId, type);
       }
       throw new NotFoundException(
         `콘텐츠를 찾을 수 없습니다: ${type}/${tmdbId}`,
@@ -186,7 +196,11 @@ export class ContentCatalogService {
       );
     }
 
+    this.removedDetailCache.delete(this.getDetailCacheKey(tmdbId, type));
+
     const content = await this.upsertFromTmdb(tmdbData, type);
+    // save()는 바뀐 column이 없으면 UPDATE하지 않는다. 받은 정보가 그대로여도 확인한 시각을 남긴다.
+    content.updatedAt = new Date();
     content.watchProviders = tmdbData['watch/providers']?.results?.KR ?? null;
     content.credits = tmdbData.credits?.cast?.slice(0, 20) ?? [];
     return this.contentRepo.save(content);
@@ -241,6 +255,26 @@ export class ContentCatalogService {
       this.getDetailCacheKey(tmdbId, type),
       Date.now() + NEGATIVE_DETAIL_CACHE_TTL_MS,
     );
+  }
+
+  private isRecentlyRemoved(tmdbId: number, type: 'movie' | 'tv'): boolean {
+    const key = this.getDetailCacheKey(tmdbId, type);
+    const expiresAt = this.removedDetailCache.get(key);
+    if (expiresAt === undefined) return false;
+    if (Date.now() < expiresAt) return true;
+
+    this.removedDetailCache.delete(key);
+    return false;
+  }
+
+  private rememberRemovedDetail(tmdbId: number, type: 'movie' | 'tv'): void {
+    const key = this.getDetailCacheKey(tmdbId, type);
+    this.removedDetailCache.delete(key);
+    this.removedDetailCache.set(key, Date.now() + CONTENT_DETAIL_TTL_MS);
+    if (this.removedDetailCache.size > REMOVED_DETAIL_CACHE_LIMIT) {
+      const [oldest] = this.removedDetailCache.keys();
+      this.removedDetailCache.delete(oldest);
+    }
   }
 
   /**

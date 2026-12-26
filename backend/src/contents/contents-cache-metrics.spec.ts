@@ -82,6 +82,7 @@ describe('contents cache 크기 계측', () => {
       'person_detail',
       'person_credits',
       'content_missing_detail',
+      'content_removed_detail',
       'adult_blocked_ids',
     ]) {
       expect(await entries(cache)).toBe(0);
@@ -155,6 +156,15 @@ describe('contents cache 크기 계측', () => {
     await catalog.getContentDetail(1, 'movie');
     expect(save).toHaveBeenCalledTimes(1);
     expect(await entries('content_missing_detail')).toBe(1);
+  });
+
+  it('TMDB에서 삭제된 저장 작품은 부정 cache와 따로 세야 한다', async () => {
+    contentRepo.findOne.mockResolvedValue({ id: 1, credits: [] });
+    tmdb.getDetails.mockRejectedValue(new TmdbNotFoundError('/movie/1'));
+    await expect(catalog.refetchByTmdbId(1, 'movie')).rejects.toThrow();
+
+    expect(await entries('content_removed_detail')).toBe(1);
+    expect(await entries('content_missing_detail')).toBe(0);
   });
 
   it('차단 ID cache는 조회한 ID 수를 세고 무효화 뒤 0이 되어야 한다', async () => {
