@@ -233,16 +233,8 @@ function requestDescriptor(scenario, index, configuration) {
     'related-hit': '/api/contents/movie/100/related',
     'related-miss': `/api/contents/movie/${unique}/related`,
     sitemap: '/api/contents/sitemap',
-    'rankings-read':
-      '/api/rankings?source=kobis&category=daily-box-office&limit=10',
   };
   if (routes[scenario]) return { ...defaults, path: routes[scenario] };
-  if (scenario === 'rankings-refresh')
-    return {
-      method: 'POST',
-      path: '/api/rankings/refresh/daily-box-office',
-      token: configuration.tokens[0],
-    };
   if (scenario.startsWith('review'))
     return {
       method: 'POST',
@@ -355,9 +347,7 @@ function validateResponse(scenario, response, index, configuration) {
     response.status,
     scenario === 'review-rollback'
       ? 500
-      : scenario.startsWith('review') ||
-          scenario.startsWith('chat') ||
-          scenario === 'rankings-refresh'
+      : scenario.startsWith('review') || scenario.startsWith('chat')
         ? 201
         : 200,
   );
@@ -385,11 +375,6 @@ function validateResponse(scenario, response, index, configuration) {
   if (scenario.startsWith('related')) assert.equal(response.body.length, 6);
   if (scenario === 'sitemap')
     assert.equal(response.body.length, configuration.dataSize);
-  if (scenario === 'rankings-read') assert.equal(response.body.length, 10);
-  if (scenario === 'rankings-refresh') {
-    assert.equal(response.body.length, 1);
-    assert.equal(response.body[0].title, '외부 랭킹');
-  }
   if (scenario === 'review-create') {
     assert.equal(response.body.contentId, index + 1);
     assert.equal(response.body.rating, 8);
@@ -426,9 +411,7 @@ async function executeScenario(
   rawPath,
   checkpoint,
 ) {
-  const slow = scenario === 'rankings-refresh' && !options.smoke;
-  const warmup = slow ? 5 : options.warmup;
-  const count = slow ? 20 : options.requests;
+  const { warmup, requests: count } = options;
   const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
   let fd;
   let phase = 'prepare';

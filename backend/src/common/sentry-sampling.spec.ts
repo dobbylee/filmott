@@ -32,7 +32,7 @@ describe('sampleSentryTrace', () => {
   it.each([
     '/api/contents/search?q=/api/chat/',
     '/api/contents/discover',
-    '/api/rankings',
+    '/api/highlights',
     '/api/reviews?contentId=1',
   ])('일반 경로 %s는 부모 결정을 따르고 없으면 1%%를 사용해야 한다', (path) => {
     expect(sample(path)).toBe(0.01);

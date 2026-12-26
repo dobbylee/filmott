@@ -5,7 +5,7 @@ import { UserRole } from '../../../src/users/enums/user-role.enum';
 import { UserStatus } from '../../../src/users/enums/user-status.enum';
 import { User } from '../../../src/users/user.entity';
 import { Content } from '../../../src/contents/content.entity';
-import { Ranking } from '../../../src/rankings/ranking.entity';
+import { Ranking } from '../../../src/contents/ranking.entity';
 import { Watchlist } from '../../../src/watchlist/watchlist.entity';
 import { Review } from '../../../src/reviews/review.entity';
 import { ReviewLike } from '../../../src/reviews/review-like.entity';

@@ -131,23 +131,6 @@ axios.defaults.adapter = async (config) => {
       place_of_birth: null,
       known_for_department: 'Acting',
     };
-  } else if (url === '/boxoffice/searchDailyBoxOfficeList.json') {
-    data = {
-      boxOfficeResult: {
-        dailyBoxOfficeList: [
-          {
-            rank: '1',
-            movieNm: '외부 랭킹',
-            movieCd: '123',
-            openDt: '2025-01-01',
-            audiCnt: '100',
-            audiAcc: '1000',
-            salesAmt: '1000',
-            salesAcc: '10000',
-          },
-        ],
-      },
-    };
   } else if (url === '/search/movie')
     data = { page: 1, total_pages: 0, total_results: 0, results: [] };
   else return externalFailure(`미등록 Axios fixture: ${url}`);
@@ -259,7 +242,6 @@ function configuration() {
     REVALIDATE_SECRET: 'benchmark-revalidate',
     OPENAI_API_KEY: 'benchmark-openai-key',
     TMDB_API_KEY: 'benchmark-tmdb',
-    KOBIS_API_KEY: 'benchmark-kobis',
     R2_ACCOUNT_ID: 'benchmark',
     R2_BUCKET_NAME: 'benchmark',
     R2_PUBLIC_URL: 'https://images.benchmark.local',
@@ -417,19 +399,6 @@ async function prepare(options) {
     });
     await db.getRepository('ContentMetadata').insert(metadata);
   }
-  if (scenario === 'rankings-read')
-    await db.getRepository('Ranking').insert(
-      Array.from({ length: 10 }, (_, index) => ({
-        source: 'kobis',
-        category: 'daily-box-office',
-        rank: index + 1,
-        targetDate: '2026-01-01',
-        title: `랭킹 ${index}`,
-        contentId: index + 1,
-        audienceCount: 1000,
-        fetchedAt: new Date('2026-01-02'),
-      })),
-    );
   // 동일 데이터라도 planner 통계가 달라지지 않도록 준비 단계에서 분석한다. 측정에서는 제외한다.
   await db.query('ANALYZE');
   const version = await db.query('SELECT version() AS version');
@@ -523,8 +492,6 @@ async function dispatch(message) {
             .getCount(),
           totalRequests,
         );
-      if (scenario === 'rankings-refresh')
-        assert.equal(await db.getRepository('Ranking').count(), 1);
       if (scenario.startsWith('chat'))
         assert.equal(
           await db

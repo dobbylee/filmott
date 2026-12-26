@@ -1,7 +1,7 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AppModule } from './app.module';
-import { RankingsModule } from './rankings/rankings.module';
+import { RecommendationModule } from './recommendation/recommendation.module';
 
 function getModuleImports(module: object): unknown[] {
   const imports: unknown = Reflect.getMetadata(MODULE_METADATA.IMPORTS, module);
@@ -24,12 +24,12 @@ describe('AppModule', () => {
     const appScheduleImports = getModuleImports(AppModule).filter(
       isScheduleModuleImport,
     );
-    const rankingsScheduleImports = getModuleImports(RankingsModule).filter(
+    const ownerScheduleImports = getModuleImports(RecommendationModule).filter(
       isScheduleModuleImport,
     );
 
     expect(appScheduleImports).toHaveLength(1);
-    expect(rankingsScheduleImports).toHaveLength(0);
+    expect(ownerScheduleImports).toHaveLength(0);
   });
 
   it('테스트 환경에서는 예약 작업을 등록하지 않아야 한다', () => {

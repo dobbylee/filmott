@@ -7,8 +7,12 @@ import {
   Index,
   Unique,
 } from 'typeorm';
-import { Content } from '../contents/content.entity';
+import { Content } from './content.entity';
 
+/**
+ * 종료한 박스오피스·트렌딩 수집의 기록. 더 쓰지 않으며, 순위에 오른 적이 있는지를
+ * 검색 색인 판정(search-indexable-content.ts)에서만 본다.
+ */
 @Entity('rankings')
 @Index('idx_rankings_source_category', ['source', 'category', 'fetchedAt'])
 @Index('idx_rankings_content_source', ['contentId', 'source'])

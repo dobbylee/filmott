@@ -12,7 +12,6 @@ import { ContentMetadataService } from '../../../src/recommendation/content-meta
 import { RecommendationSearchService } from '../../../src/recommendation/recommendation-search.service';
 import { R2StorageService } from '../../../src/integrations/r2/r2-storage.service';
 import { configureApp } from '../../../src/configure-app';
-import { KobisService } from '../../../src/integrations/kobis/kobis.service';
 import { TmdbService } from '../../../src/integrations/tmdb/tmdb.service';
 import { createIntegrationTypeOrmOptions } from './database';
 import { listenOnLoopback } from './listen';
@@ -115,12 +114,6 @@ const tmdbServiceStub = {
   discoverByFilters: jest.fn().mockResolvedValue({ results: [] }),
   getPersonDetail: jest.fn().mockResolvedValue(null),
   getPersonCredits: jest.fn().mockResolvedValue({ cast: [], crew: [] }),
-  getTrending: jest.fn().mockResolvedValue({ results: [] }),
-};
-
-const kobisServiceStub = {
-  getDailyBoxOffice: jest.fn().mockResolvedValue([]),
-  getWeeklyBoxOffice: jest.fn().mockResolvedValue([]),
 };
 
 const r2StorageServiceStub = {
@@ -134,6 +127,7 @@ const metadataServiceStub = {
   hasAnyMetadata: jest.fn().mockResolvedValue(false),
   generateEmbedding: jest.fn(),
   cacheContentMetadata: jest.fn(),
+  cacheCollectedInBackground: jest.fn(),
   batchCacheByContentIds: jest
     .fn()
     .mockResolvedValue({ cached: 0, skipped: 0, failed: 0 }),
@@ -151,8 +145,6 @@ export async function createE2eTestApp(): Promise<INestApplication> {
   })
     .overrideProvider(TmdbService)
     .useValue(tmdbServiceStub)
-    .overrideProvider(KobisService)
-    .useValue(kobisServiceStub)
     .overrideProvider(R2StorageService)
     .useValue(r2StorageServiceStub)
     .overrideProvider(ContentMetadataService)

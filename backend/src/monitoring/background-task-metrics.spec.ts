@@ -103,15 +103,15 @@ describe('background 작업 계측', () => {
 
   it('정상 종료 결과를 건너뜀으로 분류하고 시작 전 건너뜀도 셀 수 있어야 한다', async () => {
     await metrics.track(
-      'ranking_daily_box_office',
+      'streaming_highlights',
       () => Promise.resolve(undefined),
       (result) => (result === undefined ? 'skipped' : 'succeeded'),
     );
     metrics.skipped('content_detail_refresh');
     const values = await sampleValues(registry);
-    expect(running(values, 'ranking_daily_box_office')).toBe(0);
-    expect(runs(values, 'ranking_daily_box_office', 'skipped')).toBe(1);
-    expect(runs(values, 'ranking_daily_box_office', 'succeeded')).toBe(0);
+    expect(running(values, 'streaming_highlights')).toBe(0);
+    expect(runs(values, 'streaming_highlights', 'skipped')).toBe(1);
+    expect(runs(values, 'streaming_highlights', 'succeeded')).toBe(0);
     expect(runs(values, 'content_detail_refresh', 'skipped')).toBe(1);
     expect(running(values, 'content_detail_refresh')).toBe(0);
   });
@@ -142,20 +142,20 @@ describe('background 작업 계측', () => {
       throw new Error('registry');
     });
     await expect(
-      metrics.track('ranking_trending', () => Promise.resolve(1)),
+      metrics.track('ranking_korean_tv', () => Promise.resolve(1)),
     ).resolves.toBe(1);
     const error = new Error('job');
     await expect(
-      metrics.track('ranking_trending', () => Promise.reject(error)),
+      metrics.track('ranking_korean_tv', () => Promise.reject(error)),
     ).rejects.toBe(error);
     expect(() => metrics.skipped('content_detail_refresh')).not.toThrow();
     // 늘리지 못한 실행은 줄이지도 않아 음수가 되지 않는다.
-    expect(running(await sampleValues(registry), 'ranking_trending')).toBe(0);
+    expect(running(await sampleValues(registry), 'ranking_korean_tv')).toBe(0);
   });
 
   it('provider 없이 조립된 경우에도 작업은 그대로 실행되어야 한다', async () => {
     await expect(
-      trackBackground(undefined, 'ranking_trending', () => Promise.resolve(7)),
+      trackBackground(undefined, 'ranking_korean_tv', () => Promise.resolve(7)),
     ).resolves.toBe(7);
   });
 });

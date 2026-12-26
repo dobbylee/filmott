@@ -133,18 +133,6 @@
   },
   {
     "method": "GET",
-    "path": "/api/rankings",
-    "guards": [],
-    "roles": []
-  },
-  {
-    "method": "GET",
-    "path": "/api/rankings/unmatched",
-    "guards": ["JwtAuthGuard", "RolesGuard"],
-    "roles": ["ADMIN"]
-  },
-  {
-    "method": "GET",
     "path": "/api/reviews",
     "guards": [],
     "roles": []
@@ -253,12 +241,6 @@
   },
   {
     "method": "PATCH",
-    "path": "/api/rankings/:id/poster",
-    "guards": ["JwtAuthGuard", "RolesGuard"],
-    "roles": ["ADMIN"]
-  },
-  {
-    "method": "PATCH",
     "path": "/api/reviews/:id",
     "guards": ["JwtAuthGuard"],
     "roles": []
@@ -320,12 +302,6 @@
   {
     "method": "POST",
     "path": "/api/contents/adult/block-person/:personId",
-    "guards": ["JwtAuthGuard", "RolesGuard"],
-    "roles": ["ADMIN"]
-  },
-  {
-    "method": "POST",
-    "path": "/api/rankings/refresh/:category",
     "guards": ["JwtAuthGuard", "RolesGuard"],
     "roles": ["ADMIN"]
   },
