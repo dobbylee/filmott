@@ -282,15 +282,6 @@ export class TmdbService {
     });
   }
 
-  async getTrending(
-    type: 'movie' | 'tv' | 'all',
-    timeWindow: 'day' | 'week' = 'day',
-  ): Promise<TmdbSearchResult> {
-    return this.request<TmdbSearchResult>(`/trending/${type}/${timeWindow}`, {
-      params: { language: 'ko-KR', include_adult: false },
-    });
-  }
-
   async getWatchProviders(
     tmdbId: number,
     type: 'movie' | 'tv',
