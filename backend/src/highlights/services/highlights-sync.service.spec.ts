@@ -14,6 +14,8 @@ describe('OTT 인기작 수집 뒤 추천 metadata 준비', () => {
   const getTopShows = jest.fn();
   const getUpcoming = jest.fn();
   const query = jest.fn();
+  /** 국내 제공 정보가 아직 없는 작품의 tmdbId */
+  const withoutProviders = new Set<number>();
   let warn: jest.SpyInstance;
 
   /** metadata 서비스는 실제 구현을 쓰고 DB 조회(query)만 대체한다. */
@@ -47,6 +49,9 @@ describe('OTT 인기작 수집 뒤 추천 metadata 준비', () => {
             releaseDate: new Date(),
             updatedAt: new Date(),
             adult: false,
+            watchProviders: withoutProviders.has(tmdbId)
+              ? null
+              : { flatrate: [{ provider_id: 8 }] },
           }),
       } as unknown as ContentCatalogService,
       none as TmdbService,
@@ -65,6 +70,7 @@ describe('OTT 인기작 수집 뒤 추천 metadata 준비', () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 250));
 
   beforeEach(() => {
+    withoutProviders.clear();
     getTopShows.mockReset().mockResolvedValue([]);
     getUpcoming.mockReset().mockResolvedValue([]);
     query.mockReset().mockResolvedValue([]);
@@ -102,6 +108,17 @@ describe('OTT 인기작 수집 뒤 추천 metadata 준비', () => {
       [[1001, 1002, 1003]],
     ]);
     expect(cacheOne.mock.calls.map(([id]) => id)).toEqual([1002, 1003]);
+  });
+
+  it('국내 제공 정보가 아직 없는 신작은 목록에만 넣고 metadata는 만들지 않아야 한다', async () => {
+    withoutProviders.add(1);
+    getTopShows.mockResolvedValueOnce([show(1), show(2)]);
+    const { service, cacheOne } = setup();
+
+    await expect(service.refresh()).resolves.toMatchObject({ saved: 2 });
+    await settle();
+
+    expect(cacheOne.mock.calls.map(([id]) => id)).toEqual([1002]);
   });
 
   it('metadata 준비를 기다리지 않고, 실패해도 수집은 성공이어야 한다', async () => {
