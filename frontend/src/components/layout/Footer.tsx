@@ -132,8 +132,6 @@ export default function Footer() {
           <p data-testid="footer-source-content" className="mb-1">
             본 서비스는{' '}
             <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">TMDB</a>
-            {' '}및{' '}
-            <a href="https://www.kobis.or.kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">KOBIS</a>
             {' '}데이터를 활용하며, OTT 정보는{' '}
             <a href="https://www.justwatch.com/kr" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">JustWatch</a>
             가, OTT 인기작과 공개 예정 정보는{' '}

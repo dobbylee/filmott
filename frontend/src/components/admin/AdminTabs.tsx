@@ -2,11 +2,10 @@
 
 import { useState } from 'react';
 import UserManagement from './UserManagement';
-import RankingRefresh from './RankingRefresh';
-import UnmatchedPosters from './UnmatchedPosters';
+import HighlightsRefresh from './HighlightsRefresh';
 import ContentManagement from './ContentManagement';
 
-type TabKey = 'users' | 'rankings' | 'contents';
+type TabKey = 'users' | 'highlights' | 'contents';
 
 interface Tab {
   key: TabKey;
@@ -15,7 +14,7 @@ interface Tab {
 
 const TABS: Tab[] = [
   { key: 'users', label: '유저 관리' },
-  { key: 'rankings', label: '랭킹 관리' },
+  { key: 'highlights', label: 'OTT 인기작' },
   { key: 'contents', label: '콘텐츠 관리' },
 ];
 
@@ -43,12 +42,7 @@ export default function AdminTabs() {
 
       {/* 탭 콘텐츠 */}
       {activeTab === 'users' && <UserManagement />}
-      {activeTab === 'rankings' && (
-        <div className="space-y-8">
-          <RankingRefresh />
-          <UnmatchedPosters />
-        </div>
-      )}
+      {activeTab === 'highlights' && <HighlightsRefresh />}
       {activeTab === 'contents' && <ContentManagement />}
     </div>
   );

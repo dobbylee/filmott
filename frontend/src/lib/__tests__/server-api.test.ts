@@ -14,10 +14,10 @@ describe('SERVER_API_BASE', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const { fetchApi } = await import('@/lib/fetcher');
-    await fetchApi('/rankings');
+    await fetchApi('/highlights');
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://backend-blue:3001/api/rankings',
+      'http://backend-blue:3001/api/highlights',
       expect.anything(),
     );
   });
