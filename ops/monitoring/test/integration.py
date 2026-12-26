@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         assert query('filmott_chat_requests_in_flight')[0]['value'][1]=='1' and query('filmott_chat_answer_retries_total')[0]['value'][1]=='2'
         # dashboard의 채팅 panel query가 실제 Prometheus에서 해석되고, 요청이 쌓이면 값을 낸다.
         panels=json.loads((root/'generated/dashboard.json').read_text())['panels']
-        workload_row=next(i for i,p in enumerate(panels) if p['title']=='cache·background·응답 결과·재시작')
+        workload_row=next(i for i,p in enumerate(panels) if p['title']=='cache·background·응답 결과·재시작·TMDB 호출')
         chat_exprs=[(p['title'],t['expr'].replace('$__range','5m')) for p in panels[:workload_row]
                     for t in p.get('targets',[]) if 'filmott_chat_' in t['expr']]
         assert len(chat_exprs)==18
@@ -178,6 +178,8 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
               for outcome in re.findall(r"'(\w+)'",outcomes)}
         http_source=(ROOT/'backend/src/monitoring/http-response-metrics.ts').read_text()
         responses=set(re.findall(r"'(\w+)'",re.search(r'HTTP_RESPONSE_OUTCOMES = \[(.*?)\]',http_source,re.S).group(1)))
+        tmdb_source=(ROOT/'backend/src/integrations/tmdb/tmdb-request.ts').read_text()
+        tmdb_kinds,tmdb_outcomes=[set(re.findall(r"'(\w+)'",re.search(name+r' = \[(.*?)\]',tmdb_source,re.S).group(1))) for name in ['TMDB_REQUEST_KINDS','TMDB_REQUEST_OUTCOMES']]
         chat_source=(ROOT/'backend/src/chat/chat-metrics.ts').read_text()
         drain_bounds={float(v) for v in re.search(r'DISCONNECT_DRAIN_BUCKETS = \[(.*?)\]',chat_source,re.S).group(1).split(',') if v.strip()}|{float('inf')}
         def labels(expr,*names):
@@ -188,25 +190,26 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
         assert caches and tasks and responses and labels('filmott_cache_entries','cache')==caches
         assert labels('filmott_background_tasks_running','task')==tasks and labels('filmott_background_task_runs_total','task','outcome')==runs
         assert labels('filmott_http_responses_total','outcome')==responses
+        assert tmdb_kinds and tmdb_outcomes and labels('filmott_tmdb_requests_total','task','outcome')=={(k,o) for k in tmdb_kinds for o in tmdb_outcomes}
         assert {float(le) for le in labels('filmott_chat_disconnect_drain_seconds_bucket','le')}==drain_bounds
         # README "예상 규모"의 요청 전 sample 수가 fixture가 흉내 내는 backend series 수와 같다.
         readme=(ROOT/'ops/monitoring/README.md').read_text()
         expected_samples=int(re.search(r'작성 시점 backend 기준 (\d+)\(',readme).group(1))
         assert len(query('{__name__=~"filmott_.+",__name__!~"filmott_fixture_.+",job="filmott-process"}'))==expected_samples
-        for counter in ['filmott_background_task_runs_total','filmott_http_responses_total','filmott_chat_disconnect_drain_seconds_count']:
+        for counter in ['filmott_background_task_runs_total','filmott_http_responses_total','filmott_tmdb_requests_total','filmott_chat_disconnect_drain_seconds_count']:
             assert all(s['value'][1]=='0' for s in query(f'min_over_time({counter}[10m])')), counter+'가 0에서 시작하지 않음'
         # 새 행의 모든 panel query가 고정 목록의 series를 빠짐없이, 겹치지 않게 낸다.
         workload={(p['title'],t['refId']):t['expr'].replace('$__range','5m') for p in panels[workload_row+1:] for t in p['targets']}
         unbounded={'throttler','content_missing_detail'}
-        abnormal={(task,outcome) for task,outcome in runs if outcome in {'failed','empty'}}
+        failed={(task,outcome) for task,outcome in runs if outcome=='failed'}
         outcomes={outcome for _,outcome in runs}
         expected_labels={
             ('크기 상한이 없는 cache 엔트리 수','A'):(('cache',),unbounded),
             ('그 밖의 cache 엔트리 수와 person cache byte','A'):(('cache',),caches-unbounded),
             ('그 밖의 cache 엔트리 수와 person cache byte','B'):(('cache',),{'person_detail','person_credits'}),
             ('background 실행 중인 작업','A'):(('task',),tasks),
-            ('background 실패·empty와 정상 실행 수 (1시간 창)','A'):(('task','outcome'),abnormal),
-            ('background 실패·empty와 정상 실행 수 (1시간 창)','B'):(('outcome',),outcomes-{'failed','empty'}),
+            ('background 실패와 정상 실행 수 (1시간 창)','A'):(('task','outcome'),failed),
+            ('background 실패와 정상 실행 수 (1시간 창)','B'):(('outcome',),outcomes-{'failed'}),
             ('background 종료 상태별 실행 수 (선택 기간)','A'):(('outcome',),outcomes),
             **{('연결이 끊긴 채팅 요청',ref):(('job',),{None}) for ref in 'ABD'},
             ('연결이 끊긴 채팅 요청','C'):(('job',),{'filmott-process'}),
@@ -214,6 +217,9 @@ with tempfile.TemporaryDirectory(prefix='filmott-monitoring-2b-') as tmp:
             ('backend 5xx·aborted 비율 (10분 창)','A'):(('outcome',),{'5xx','aborted'}),
             ('backend 재시작과 떠 있는 시간','A'):(('job',),{'filmott-process'}),
             ('backend 재시작과 떠 있는 시간','B'):(('job',),{'filmott-process'}),
+            ('TMDB 하루 호출 수 (최근 24시간)','A'):(('job',),{None}),
+            ('TMDB 하루 호출 수 (최근 24시간)','B'):(('task',),tmdb_kinds),
+            ('TMDB 호출 결과 (1시간 창)','A'):(('outcome',),tmdb_outcomes),
         }
         assert workload.keys()==expected_labels.keys(), workload.keys()^expected_labels.keys()
         restart_expr=workload[('backend 재시작과 떠 있는 시간','B')]

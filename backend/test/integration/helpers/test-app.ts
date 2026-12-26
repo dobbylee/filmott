@@ -109,6 +109,7 @@ export async function requestIntegrationApp(
 }
 
 const tmdbServiceStub = {
+  observeRequests: jest.fn(),
   getDetails: jest.fn().mockResolvedValue(null),
   searchByType: jest.fn().mockResolvedValue({ results: [] }),
   discoverByFilters: jest.fn().mockResolvedValue({ results: [] }),

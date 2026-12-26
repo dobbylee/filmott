@@ -81,6 +81,7 @@ const app = (name, filter = '') => `${name}{job="filmott-process"${filter ? ',' 
 const unboundedCaches = 'throttler|content_missing_detail';
 const taskRuns = 'filmott_background_task_runs_total';
 const responses = 'filmott_http_responses_total';
+const tmdbRequests = 'filmott_tmdb_requests_total';
 const color = (fixedColor) => ({ id: 'color', value: { mode: 'fixed', fixedColor } });
 const line = (width) => ({ id: 'custom.lineWidth', value: width });
 const rightAxis = (unit, label) => [
@@ -105,21 +106,21 @@ const workloadPanels = [
   { title: 'background 실행 중인 작업', type: 'timeseries', unit: 'short',
     description: '작업별 실행 중 개수. 30초마다 읽은 순간값이라 그 사이에 시작해 끝난 작업은 보이지 않는다. 실행 여부는 종료 상태별 실행 수로 본다.',
     targets: [{ expr: app('filmott_background_tasks_running'), legend: '{{task}}' }] },
-  { title: 'background 실패·empty와 정상 실행 수 (1시간 창)', type: 'timeseries', unit: 'short',
-    description: '왼쪽 굵은 선은 최근 1시간에 failed·empty가 있던 작업만 나타난다. 오른쪽은 전체 작업의 succeeded·skipped 합계다. failed는 작업 밖으로 던져진 예외와 작업이 failed로 분류한 실행만 센다. 안에서 잡아 로그·Sentry로만 남긴 오류와 일부 항목이 실패한 batch는 succeeded이므로, failed가 없어도 실패가 없었다는 뜻은 아니다. empty는 박스오피스가 저장한 랭킹이 없는 실행으로, KOBIS 미발표와 수집 실패를 구분하지 못한다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
+  { title: 'background 실패와 정상 실행 수 (1시간 창)', type: 'timeseries', unit: 'short',
+    description: '왼쪽 굵은 선은 최근 1시간에 failed가 있던 작업만 나타난다. 오른쪽은 전체 작업의 succeeded·skipped 합계다. failed는 작업 밖으로 던져진 예외와 작업이 failed로 분류한 실행만 센다. 안에서 잡아 로그·Sentry로만 남긴 오류와 일부 항목이 실패한 batch는 succeeded이므로, failed가 없어도 실패가 없었다는 뜻은 아니다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
     overrides: [
-      byQuery('A', line(3), { id: 'min', value: 0 }), byRegexp('/ failed$/', color('red')), byRegexp('/ empty$/', color('orange')),
+      byQuery('A', line(3), { id: 'min', value: 0 }), byRegexp('/ failed$/', color('red')),
       byQuery('B', ...rightAxis('short', 'succeeded·skipped'), line(1)),
       byName('succeeded', color('green')), byName('skipped', color('blue')),
     ],
     targets: [
-      { expr: `sum by (task, outcome) (increase(${app(taskRuns, 'outcome=~"failed|empty"')}[1h])) > 0`, legend: '{{task}} {{outcome}}' },
+      { expr: `sum by (task, outcome) (increase(${app(taskRuns, 'outcome="failed"')}[1h])) > 0`, legend: '{{task}} {{outcome}}' },
       { expr: `sum by (outcome) (increase(${app(taskRuns, 'outcome=~"succeeded|skipped"')}[1h]))`, legend: '{{outcome}}' },
     ] },
   { title: 'background 종료 상태별 실행 수 (선택 기간)', type: 'stat', unit: 'short', colorMode: 'value',
-    description: '선택한 기간 전체의 실행 수. failed는 빨간색, empty는 주황색으로 바뀐다. 두 상태의 뜻과 한계는 1시간 창 패널 설명과 같다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
+    description: '선택한 기간 전체의 실행 수. failed가 있으면 빨간색으로 바뀐다. 뜻과 한계는 1시간 창 패널 설명과 같다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
     // 임계값이 없는 stat은 Grafana 기본 임계값(80 이상 빨강)을 쓰므로 정상 상태는 색을 고정한다.
-    overrides: [colorWhenAny('failed', 'red'), colorWhenAny('empty', 'orange'), byName('succeeded', color('text')), byName('skipped', color('text'))],
+    overrides: [colorWhenAny('failed', 'red'), byName('succeeded', color('text')), byName('skipped', color('text'))],
     targets: [{ expr: `sum by (outcome) (increase(${app(taskRuns)}[$__range]))`, legend: '{{outcome}}' }] },
   { title: '연결이 끊긴 채팅 요청', type: 'timeseries', unit: 's',
     description: '왼쪽은 연결이 끊긴 뒤 처리가 끝나기까지의 p50/p90(1시간 창), 오른쪽은 끊긴 뒤에도 처리 중인 개수(순간값)와 최근 1시간에 정리된 건수다. 건수가 적으면 p90은 참고만 한다. 분위수는 bucket 안을 보간한 값이고 60초를 넘으면 60초로 보인다. 끊긴 요청이 없던 시간은 비어 있다. 이전 slot으로 rollback하면 분위수와 건수에 그 slot의 누적값이 더해질 수 있다.',
@@ -146,6 +147,17 @@ const workloadPanels = [
       // README "재시작 관측"의 query와 같아야 한다. integration 검사가 비교한다.
       { expr: `changes(${app('filmott_process_start_time_seconds')}[5m] offset 1m) > 0 unless on() (count(count_over_time(filmott_active_release_info{job="filmott-release"}[7m])) > 1)`, legend: '재시작' },
     ] },
+  { title: 'TMDB 하루 호출 수 (최근 24시간)', type: 'timeseries', unit: 'short',
+    description: '각 시각까지 24시간 동안 TMDB로 실제로 보낸 HTTP 요청 수. 재시도도 한 건씩 센다. content_detail은 새 작품 저장과 오래된 작품 갱신을 모두 포함한다. 지표를 처음 배포한 뒤 하루 동안은 24시간이 채워지지 않아 실제보다 작다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
+    overrides: [byName('전체', color('text'), line(3))],
+    targets: [
+      { expr: `sum(increase(${app(tmdbRequests)}[24h]))`, legend: '전체' },
+      { expr: `sum by (task) (increase(${app(tmdbRequests)}[24h]))`, legend: '{{task}}' },
+    ] },
+  { title: 'TMDB 호출 결과 (1시간 창)', type: 'timeseries', unit: 'short',
+    description: '최근 1시간 요청의 결과별 건수. not_found는 TMDB에 없는 작품·인물(404), rate_limited는 TMDB 요청 제한(429), failed는 연결 실패·시간 초과·5xx와 보낸 뒤 우리 쪽이 취소한 요청이다. 이전 slot으로 rollback하면 그 slot의 누적값만큼 늘어나 보일 수 있다.',
+    overrides: [byName('failed', color('red'), line(3)), byName('rate_limited', color('orange'), line(3))],
+    targets: [{ expr: `sum by (outcome) (increase(${app(tmdbRequests)}[1h]))`, legend: '{{outcome}}' }] },
 ];
 const instantTypes = new Set(['table', 'stat', 'bargauge']);
 const panel = ({ title, type, unit, targets, description, overrides = [], colorMode = 'none' }, id, gridPos) => ({
@@ -169,12 +181,12 @@ const dashboard = {
   uid: 'filmott-minimal', title: 'Filmott 기본 운영 관측', tags: ['filmott'], schemaVersion: 41,
   graphTooltip: 1, // 한 패널에서 가리킨 시각을 모든 패널에 함께 표시한다.
   timezone: 'Asia/Seoul', refresh: '30s', time: { from: 'now-6h', to: 'now' },
-  description: '메모리·내부 수집·현재 Nginx release·외부 API·채팅 응답 시간·cache·background 작업·응답 결과·재시작. 수집 누락을 0으로 채우지 않습니다. release와 process는 별도 scrape로 전환 순간 원자적 snapshot은 아닙니다.',
+  description: '메모리·내부 수집·현재 Nginx release·외부 API·채팅 응답 시간·cache·background 작업·응답 결과·재시작·TMDB 호출 수. 수집 누락을 0으로 채우지 않습니다. release와 process는 별도 scrape로 전환 순간 원자적 snapshot은 아닙니다.',
   panels: [
     ...basePanels.map((p, i) => panel(p, i + 1, grid(i, 0))),
     { id: basePanels.length + 1, type: 'row', title: '채팅 응답 시간', collapsed: false, gridPos: { x: 0, y: chatTop, w: 24, h: 1 }, panels: [] },
     ...chatPanels.map((p, i) => panel(p, basePanels.length + 2 + i, grid(i, chatTop + 1))),
-    { id: workloadRowId, type: 'row', title: 'cache·background·응답 결과·재시작', collapsed: false, gridPos: { x: 0, y: workloadTop, w: 24, h: 1 }, panels: [] },
+    { id: workloadRowId, type: 'row', title: 'cache·background·응답 결과·재시작·TMDB 호출', collapsed: false, gridPos: { x: 0, y: workloadTop, w: 24, h: 1 }, panels: [] },
     ...workloadPanels.map((p, i) => panel(p, workloadRowId + 1 + i, grid(i, workloadTop + 1))),
   ],
 };

@@ -11,16 +11,13 @@ const buckets = ['0.05', '0.1', '0.25', '0.5', '1', '2', '3', '4', '5', '6', '8'
 let scrapes = -1;
 // slot마다 시작 시각이 다르다. restart는 같은 slot에서 시작 시각이 바뀌고 counter가 0으로 돌아가는 상황이다.
 let startedAt = Math.floor(Date.now() / 1000) - (role === 'green' ? 1800 : 3600);
-// 아래 label 값은 backend/src/monitoring과 같아야 한다. integration 검사가 backend 소스와 비교한다.
+// 아래 label 값은 backend 소스와 같아야 한다. integration 검사가 backend 소스와 비교한다.
 const drainBuckets = ['0.1', '0.5', '1', '2', '5', '10', '30', '60', '+Inf'];
-const caches = ['person_detail', 'person_credits', 'content_missing_detail', 'adult_blocked_ids', 'related_content', 'related_content_in_flight', 'anonymous_chat_ip', 'throttler'];
+const caches = ['person_detail', 'person_credits', 'content_missing_detail', 'content_removed_detail', 'adult_blocked_ids', 'related_content', 'related_content_in_flight', 'anonymous_chat_ip', 'throttler'];
 const tasks = {
   recommendation_metadata: ['succeeded', 'failed'],
   ranking_metadata: ['succeeded', 'failed'],
   content_detail_refresh: ['succeeded', 'failed', 'skipped'],
-  ranking_daily_box_office: ['succeeded', 'failed', 'skipped', 'empty'],
-  ranking_weekly_box_office: ['succeeded', 'failed', 'skipped', 'empty'],
-  ranking_trending: ['succeeded', 'failed'],
   ranking_korean_tv: ['succeeded', 'failed'],
   streaming_highlights: ['succeeded', 'failed', 'skipped'],
   person_cache_cleanup: ['succeeded', 'failed'],
@@ -28,6 +25,8 @@ const tasks = {
 };
 // scrape마다 늘어나는 응답 수. 합이 25라 5xx·aborted 비율은 각각 0.08, 0.04다.
 const responses = { '2xx': 16, '3xx': 3, '4xx': 3, '5xx': 2, aborted: 1 };
+const tmdbKinds = ['content_detail', 'person', 'search', 'discover', 'other'];
+const tmdbOutcomes = ['succeeded', 'not_found', 'rate_limited', 'failed'];
 function workload() {
   const busy = scrapes > 0 ? 1 : 0;
   return [
@@ -41,6 +40,7 @@ function workload() {
     ...histogram('filmott_chat_disconnect_drain_seconds', '', [''], drainBuckets),
     `filmott_process_start_time_seconds ${startedAt}`,
     ...Object.entries(responses).map(([outcome, count]) => `filmott_http_responses_total{outcome="${outcome}"} ${count * scrapes}`),
+    ...tmdbKinds.flatMap(kind => tmdbOutcomes.map(outcome => `filmott_tmdb_requests_total{task="${kind}",outcome="${outcome}"} ${scrapes}`)),
   ];
 }
 function histogram(name, label, values, bounds = buckets) {

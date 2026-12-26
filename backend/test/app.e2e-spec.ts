@@ -14,6 +14,10 @@ import {
   BACKGROUND_TASK_OUTCOMES,
   BACKGROUND_TASKS,
 } from '../src/monitoring/background-task-metrics';
+import {
+  TMDB_REQUEST_KINDS,
+  TMDB_REQUEST_OUTCOMES,
+} from '../src/integrations/tmdb/tmdb-request';
 
 describe('실제 AppModule HTTP e2e', () => {
   let app: INestApplication;
@@ -117,6 +121,7 @@ describe('실제 AppModule HTTP e2e', () => {
       'filmott_node_heap_used_bytes',
       'filmott_process_resident_memory_bytes',
       'filmott_process_start_time_seconds',
+      'filmott_tmdb_requests_total',
     ]);
     // 재시작 뒤 첫 관측이 increase에서 빠지지 않도록 모든 stage·outcome series가 0으로 있어야 한다.
     expect(
@@ -162,6 +167,7 @@ describe('실제 AppModule HTTP e2e', () => {
       '# TYPE filmott_node_heap_used_bytes gauge',
       '# TYPE filmott_process_resident_memory_bytes gauge',
       '# TYPE filmott_process_start_time_seconds gauge',
+      '# TYPE filmott_tmdb_requests_total counter',
     ]);
     // background 작업은 실행 전에도 작업마다 실행 중 수와 가능한 종료 상태가 모두 있어야 한다.
     expect(
@@ -186,6 +192,19 @@ describe('실제 AppModule HTTP e2e', () => {
       ['2xx', '3xx', '4xx', '5xx', 'aborted'].map(
         (outcome) => `filmott_http_responses_total{outcome="${outcome}"}`,
       ),
+    );
+    // TMDB 요청 수는 고정된 종류와 결과의 조합만 낸다.
+    expect(
+      Object.keys(values)
+        .filter((key) => key.startsWith('filmott_tmdb_requests_total'))
+        .sort(),
+    ).toEqual(
+      TMDB_REQUEST_KINDS.flatMap((task) =>
+        TMDB_REQUEST_OUTCOMES.map(
+          (outcome) =>
+            `filmott_tmdb_requests_total{task="${task}",outcome="${outcome}"}`,
+        ),
+      ).sort(),
     );
     // cache gauge는 소유 모듈이 등록한 고정 이름만, 읽기에 성공한 값만 낸다.
     const cacheSeries = (name: string) =>
