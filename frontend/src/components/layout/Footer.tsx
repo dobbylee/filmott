@@ -6,7 +6,6 @@ export default function Footer() {
   return (
     <footer className="mt-12 border-t border-border bg-card">
       <div className="mx-auto max-w-7xl px-4">
-        {/* 모바일: 핵심 링크만 압축 표시 */}
         <div
           data-testid="footer-mobile-content"
           className="space-y-4 py-6 text-center sm:hidden"
@@ -50,12 +49,10 @@ export default function Footer() {
           </nav>
         </div>
 
-        {/* 데스크톱: 3열 정보 구조 */}
         <div
           data-testid="footer-content"
           className="hidden gap-8 py-5 text-left sm:grid sm:grid-cols-3 sm:items-center"
         >
-          {/* 왼쪽: 로고 */}
           <div
             data-testid="footer-left-content"
             className="flex items-center sm:items-start"
@@ -70,7 +67,6 @@ export default function Footer() {
 
           </div>
 
-          {/* 중앙: 탐색 */}
           <div className="sm:text-center">
             <nav
               data-testid="footer-discovery-links"
@@ -97,7 +93,6 @@ export default function Footer() {
             </nav>
           </div>
 
-          {/* 오른쪽: 연락처 + 정책 */}
           <div
             data-testid="footer-desktop-contact"
             className="flex flex-col items-center gap-2 text-sm text-muted-foreground sm:items-end sm:text-right"
@@ -124,7 +119,6 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* 최하단: 출처 + 저작권 */}
         <div
           data-testid="footer-legal"
           className="border-t border-white/5 py-4 text-center text-sm text-muted-foreground"

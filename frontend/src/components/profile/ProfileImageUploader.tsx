@@ -25,7 +25,7 @@ export default function ProfileImageUploader({ user, updateUser }: ProfileImageU
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // 파일 입력 리셋 (같은 파일 재선택 가능)
+    // 값을 비워야 같은 파일을 다시 골라도 change가 발생한다.
     e.target.value = '';
 
     setIsUploading(true);
@@ -84,14 +84,12 @@ export default function ProfileImageUploader({ user, updateUser }: ProfileImageU
           initial
         )}
 
-        {/* 호버 오버레이 */}
         {!isUploading && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
             <Camera className="h-6 w-6 text-white" />
           </div>
         )}
 
-        {/* 업로드 중 오버레이 */}
         {isUploading && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/50">
             <Loader2 className="h-6 w-6 text-white animate-spin" />
@@ -99,7 +97,6 @@ export default function ProfileImageUploader({ user, updateUser }: ProfileImageU
         )}
       </button>
 
-      {/* 삭제 버튼 (이미지가 있을 때만) */}
       {showImage && !isUploading && (
         <button
           type="button"

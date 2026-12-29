@@ -63,7 +63,6 @@ function deduplicateCredits(
 
   const allCredits = [...cast, ...crew];
 
-  // Sort by date descending (newest first), items without dates go last
   allCredits.sort((a, b) => {
     const dateA = a.release_date ?? a.first_air_date ?? '';
     const dateB = b.release_date ?? b.first_air_date ?? '';
@@ -178,9 +177,7 @@ export default async function PersonPage({ params }: PersonPageProps) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
-      {/* Profile Section */}
       <div className="mb-12 flex flex-col items-center gap-8 md:flex-row md:items-start">
-        {/* Profile Image */}
         <div className="flex-shrink-0">
           <div className="relative h-[300px] w-[200px] overflow-hidden rounded-2xl bg-white/5 border border-white/10 shadow-xl">
             {person.profile_path ? (
@@ -201,7 +198,6 @@ export default async function PersonPage({ params }: PersonPageProps) {
           </div>
         </div>
 
-        {/* Info */}
         <div className="flex-1 text-center md:text-left">
           <h1 className="text-3xl font-bold md:text-4xl">{person.name}</h1>
 
@@ -232,7 +228,6 @@ export default async function PersonPage({ params }: PersonPageProps) {
         </div>
       </div>
 
-      {/* Filmography */}
       <section>
         <h2 className="mb-6 text-xl font-bold">
           작품

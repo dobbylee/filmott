@@ -38,7 +38,6 @@ function AuthCallbackContent() {
     );
   }
 
-  // 로딩 상태 또는 성공 후 리다이렉트 대기
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4">
       <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-white/80" />

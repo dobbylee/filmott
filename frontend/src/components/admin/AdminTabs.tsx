@@ -23,7 +23,6 @@ export default function AdminTabs() {
 
   return (
     <div>
-      {/* 탭 네비게이션 */}
       <div className="mb-6 flex gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-1">
         {TABS.map((tab) => (
           <button
@@ -40,7 +39,6 @@ export default function AdminTabs() {
         ))}
       </div>
 
-      {/* 탭 콘텐츠 */}
       {activeTab === 'users' && <UserManagement />}
       {activeTab === 'highlights' && <HighlightsRefresh />}
       {activeTab === 'contents' && <ContentManagement />}

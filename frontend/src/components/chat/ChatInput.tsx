@@ -49,7 +49,7 @@ export default function ChatInput({
     if (!trimmed || disabled) return;
     onSend(trimmed);
     setText('');
-    // 높이 리셋 + 모바일 확대 복원
+    // blur()로 모바일에서 확대된 화면을 되돌린다.
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.blur();

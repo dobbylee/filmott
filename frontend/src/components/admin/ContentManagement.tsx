@@ -138,7 +138,6 @@ export default function ContentManagement() {
     <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
       <h2 className="mb-4 text-lg font-bold text-white">콘텐츠 관리</h2>
 
-      {/* 개별 차단 폼 */}
       <p className="mb-3 text-sm text-white/40">
         TMDB ID와 타입을 입력하여 성인물 차단/해제를 설정합니다.
       </p>
@@ -189,7 +188,6 @@ export default function ContentManagement() {
         </div>
       </div>
 
-      {/* 인물 일괄 차단 폼 */}
       <div className="mb-4 flex flex-col gap-3 border-t border-white/5 pt-4 sm:flex-row sm:items-end">
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="person-id" className="text-xs text-white/50">인물 일괄 차단 (TMDB Person ID)</label>
@@ -215,14 +213,12 @@ export default function ContentManagement() {
         </button>
       </div>
 
-      {/* 결과 메시지 */}
       {result && (
         <p className={`text-sm ${result.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
           {result.message}
         </p>
       )}
 
-      {/* 차단 목록 */}
       <div className="mt-6 border-t border-white/10 pt-5">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-white/70">
@@ -278,7 +274,6 @@ export default function ContentManagement() {
         )}
       </div>
 
-      {/* 확인 모달 */}
       {confirmModal?.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="mx-4 w-full max-w-sm rounded-2xl border border-white/10 bg-zinc-900 p-6">

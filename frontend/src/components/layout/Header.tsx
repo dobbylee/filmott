@@ -20,7 +20,6 @@ export default function Header() {
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileMenuRef = useRef<HTMLElement>(null);
 
-  // 헤더 스크롤 배경 변경
   useEffect(() => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
@@ -29,7 +28,6 @@ export default function Header() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // 모바일 메뉴 오픈 시 배경 스크롤 차단
   useEffect(() => {
     if (showMobileMenu) {
       document.body.style.overflow = 'hidden';
@@ -39,7 +37,6 @@ export default function Header() {
     return () => { document.body.style.overflow = ''; };
   }, [showMobileMenu]);
 
-  // 모바일 메뉴와 토글 외부를 누르면 메뉴 닫기
   useEffect(() => {
     if (!showMobileMenu) return;
 
@@ -55,7 +52,6 @@ export default function Header() {
     return () => document.removeEventListener('pointerdown', handlePointerDownOutside, true);
   }, [showMobileMenu]);
 
-  // 검색창 외부 클릭 시 닫기
   useEffect(() => {
     if (!isSearchOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -96,7 +92,6 @@ export default function Header() {
       }`}
     >
       <div className="mx-auto flex w-full max-w-7xl px-4 items-center">
-        {/* 왼쪽: 로고 */}
         <div className="flex-1">
           <Link
             href="/"
@@ -107,7 +102,6 @@ export default function Header() {
           </Link>
         </div>
 
-        {/* 중앙: 네비게이션 */}
         <nav className="hidden md:flex items-center gap-6">
           <Link href="/discover?type=movie" className="text-[15px] font-medium text-white/70 hover:text-white transition-colors">영화</Link>
           <Link href="/discover?type=tv" className="text-[15px] font-medium text-white/70 hover:text-white transition-colors">시리즈</Link>
@@ -116,9 +110,7 @@ export default function Header() {
           )}
         </nav>
 
-        {/* 오른쪽: 검색창 + 유저 */}
         <div className="flex-1 flex items-center justify-end gap-5">
-          {/* 데스크톱 검색 */}
           <div ref={searchRef} className="relative hidden md:flex items-center">
             <form
               onSubmit={handleSearch}
@@ -148,7 +140,6 @@ export default function Header() {
               <Search className="w-5 h-5" />
             </button>
           </div>
-          {/* 모바일 메뉴 토글 */}
           <button
             ref={mobileMenuButtonRef}
             onClick={() => setShowMobileMenu((isOpen) => !isOpen)}
@@ -179,7 +170,6 @@ export default function Header() {
         </div>
       </div>
 
-      {/* 모바일 네비게이션 */}
       {showMobileMenu && (
         <nav ref={mobileMenuRef} className="absolute top-full left-0 right-0 border-b border-white/10 bg-[#050505]/95 backdrop-blur-xl px-4 py-4 md:hidden shadow-2xl">
           <div className="flex flex-col gap-2">

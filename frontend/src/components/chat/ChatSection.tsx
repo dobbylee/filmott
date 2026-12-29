@@ -61,7 +61,6 @@ export default function ChatSection() {
   // onDone 콜백에서 최신 streaming 상태를 참조하기 위한 ref
   const streamingTextRef = useRef('');
   const streamingRecsRef = useRef<ChatRecommendationWithPoster[] | null>(null);
-  // onDone 이중 호출 방지 플래그
   const isDoneCalledRef = useRef(false);
   const nextMessageIdRef = useRef(1);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -163,7 +162,6 @@ export default function ChatSection() {
     }
   }, [messages, streamingText, isStreaming, error, scrollToBottom]);
 
-  // localStorage에서 메시지 복원
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
@@ -176,7 +174,6 @@ export default function ChatSection() {
           : null;
 
         if (validMessages) {
-          // 최근 50개만 로드
           if (validMessages.length > MAX_STORED_MESSAGES) {
             const trimmed = validMessages.slice(-MAX_STORED_MESSAGES);
             localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
@@ -205,7 +202,6 @@ export default function ChatSection() {
     }
   }, []);
 
-  // 메시지 변경 시 자동 저장 (최근 50개 제한)
   useEffect(() => {
     if (messages.length > 0) {
       const toSave = messages.length > MAX_STORED_MESSAGES
@@ -256,7 +252,7 @@ export default function ChatSection() {
     activeRequestIdRef.current = requestId;
     abortControllerRef.current = abortController;
 
-    // 대화 이력 구성 (최근 20개만 전송, 추천 메타데이터는 중복 방지용)
+    // 추천 목록은 서버가 같은 작품을 다시 추천하지 않는 데 쓴다.
     const history: ChatHistoryMessage[] = messages
       .filter((msg) => !(msg.role === 'assistant' && msg.isIncomplete))
       .slice(-MAX_HISTORY_MESSAGES)
@@ -270,7 +266,6 @@ export default function ChatSection() {
         })),
       }));
 
-    // 낙관적 UI: 사용자 메시지 추가
     const userMessage: ChatMessageData = {
       id: getNextMessageId(),
       role: 'user',
@@ -355,7 +350,6 @@ export default function ChatSection() {
         });
       }
 
-      // 에러 시에도 받은 텍스트가 있으면 보존
       if (
         !isDoneCalledRef.current &&
         hasAssistantResponse(streamingTextRef.current, streamingRecsRef.current)
@@ -387,7 +381,6 @@ export default function ChatSection() {
 
   return (
     <section id="chat-section" className="mx-auto w-full max-w-3xl">
-      {/* 상단 헤더 */}
       <div className="flex items-center justify-between px-4 py-2.5">
         <div className="flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-fuchsia-400" />
@@ -404,7 +397,6 @@ export default function ChatSection() {
         )}
       </div>
 
-      {/* 대화 없음 - 환영 메시지 + 예시 질문 */}
       {!hasConversation && (
         <div className="px-4 pb-4 flex items-center justify-center" style={{ height: '60vh' }}>
           <div className="flex flex-col items-center text-center">
@@ -438,7 +430,6 @@ export default function ChatSection() {
         </div>
       )}
 
-      {/* 대화 있음 - 메시지 영역 (고정 높이 + 내부 스크롤) */}
       {hasConversation && (
         <div
           ref={messagesContainerRef}
@@ -450,7 +441,6 @@ export default function ChatSection() {
               <ChatMessageBubble key={msg.id} message={msg} />
             ))}
 
-            {/* 스트리밍 중인 AI 응답 */}
             {isStreaming && (streamingText || streamingRecs) && (
               <div className="flex justify-start">
                 <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 bg-white/5 border border-white/10">
@@ -464,7 +454,6 @@ export default function ChatSection() {
               </div>
             )}
 
-            {/* 스트리밍 중이나 아직 텍스트가 없을 때 로딩 표시 */}
             {isStreaming && !streamingText && !streamingRecs && (
               <div className="flex justify-start">
                 <div className="rounded-2xl px-4 py-3 bg-white/5 border border-white/10">
@@ -492,7 +481,6 @@ export default function ChatSection() {
         </div>
       )}
 
-      {/* 입력 영역 */}
       <div className="px-4 pb-4 pt-2">
         <div className="max-w-2xl mx-auto">
           <ChatInput

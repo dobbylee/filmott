@@ -17,8 +17,6 @@ export const metadata: Metadata = {
   },
 };
 
-/* ---- Data Fetchers ---- */
-
 async function fetchHighlights(): Promise<Highlights> {
   return fetchApi<Highlights>('/highlights', {
     next: { revalidate: 21600, tags: ['rankings'] },
@@ -30,8 +28,6 @@ async function fetchRecentReviews(): Promise<Review[]> {
     next: { revalidate: 21600, tags: ['recent-reviews'] },
   });
 }
-
-/* ---- Sections ---- */
 
 async function HighlightsSection() {
   const highlights = await fetchHighlights().catch(() => null);
@@ -66,8 +62,6 @@ async function RecentReviewsSection() {
   );
 }
 
-/* ---- Skeletons ---- */
-
 function SectionSkeleton({ title }: { title: string }) {
   return (
     <section className="py-8">
@@ -93,8 +87,6 @@ function ReviewSkeleton() {
     </section>
   );
 }
-
-/* ---- Page ---- */
 
 export default function HomePage() {
   return (

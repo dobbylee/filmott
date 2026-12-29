@@ -74,7 +74,6 @@ export default function FilterBar({
 
   return (
     <div className="space-y-4">
-      {/* 장르 필터 */}
       <div>
         <h3 className="mb-2 text-sm font-medium text-muted-foreground">장르</h3>
         <div className="flex flex-wrap gap-1.5">
@@ -94,7 +93,6 @@ export default function FilterBar({
         </div>
       </div>
 
-      {/* OTT 필터 */}
       <div>
         <h3 className="mb-2 text-sm font-medium text-muted-foreground">OTT</h3>
         <div className="flex flex-wrap gap-1.5">
@@ -114,7 +112,6 @@ export default function FilterBar({
         </div>
       </div>
 
-      {/* 정렬 + 연도 */}
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
           <h3 className="mb-2 text-sm font-medium text-muted-foreground">정렬</h3>

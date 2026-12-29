@@ -102,12 +102,10 @@ export default function ReviewForm({
     }
   }
 
-  // 기존 리뷰 카드
   if (hasExisting) {
     return (
       <>
         <div className="rounded-lg border border-border bg-card p-4">
-          {/* 상단: 내 리뷰 뱃지 + 별점 + 댓글 (왼쪽) / 좋아요 (오른쪽) */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="rounded bg-gradient-to-r from-fuchsia-700 to-indigo-600 px-1.5 py-0.5 text-[10px] font-medium text-white">내 리뷰</span>
@@ -136,14 +134,12 @@ export default function ReviewForm({
             />
           </div>
 
-          {/* 코멘트 */}
           {existingReview.comment && (
             <p className="mt-3 text-sm leading-relaxed text-card-foreground">
               {existingReview.comment}
             </p>
           )}
 
-          {/* 하단: 수정/삭제 */}
           <div className="mt-3 flex items-center justify-end gap-2">
             <button
               onClick={handleEditClick}
@@ -161,7 +157,6 @@ export default function ReviewForm({
 
           {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
 
-          {/* 삭제 확인 */}
           {showDeleteConfirm && (
             <div className="mt-3 rounded-xl border border-red-500/20 bg-white/[0.02] p-4">
               <p className="text-sm text-red-400">정말 삭제하시겠습니까?</p>
@@ -207,7 +202,6 @@ export default function ReviewForm({
     );
   }
 
-  // 작성 버튼
   return (
     <>
       <div className="rounded-lg bg-gradient-to-r from-fuchsia-700 to-indigo-600 p-[1px] hover:opacity-80 transition-opacity">

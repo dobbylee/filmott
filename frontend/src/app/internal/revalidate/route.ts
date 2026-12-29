@@ -18,7 +18,6 @@ function getAllowedTags(tags: unknown): string[] {
 }
 
 export async function POST(request: NextRequest) {
-  // 인증: Bearer 토큰만 허용 (배치 전용, Docker 내부 네트워크에서 호출)
   const authHeader = request.headers.get('authorization');
   const secret = authHeader?.replace('Bearer ', '');
 

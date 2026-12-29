@@ -55,7 +55,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const sessionGenerationRef = useRef(0);
 
-  // 401 응답 시 모달 열기
   useEffect(() => {
     let isActive = true;
     const handleAuthRequired = () => {

@@ -52,7 +52,6 @@ export default function RecommendationCard({ recommendation }: RecommendationCar
       href={href}
       className="group flex-shrink-0 w-[140px] sm:w-[160px] block"
     >
-      {/* 포스터 */}
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-white/5 border border-white/10">
         {posterUrl ? (
           <TmdbImage
@@ -68,12 +67,10 @@ export default function RecommendationCard({ recommendation }: RecommendationCar
           </div>
         )}
 
-        {/* contentType 태그 */}
         <div className="absolute top-2 left-2 rounded-full bg-black/60 backdrop-blur-sm px-2 py-0.5 text-[10px] font-semibold text-white/80 border border-white/10">
           {contentType === 'tv' ? '시리즈' : '영화'}
         </div>
 
-        {/* 보고싶어요 버튼 */}
         <button
           onClick={handleWantToWatch}
           disabled={added || isLoading}
@@ -94,7 +91,6 @@ export default function RecommendationCard({ recommendation }: RecommendationCar
         </button>
       </div>
 
-      {/* 제목 */}
       <p className="mt-2 text-xs font-semibold text-white truncate group-hover:text-fuchsia-300 transition-colors">
         {title}
       </p>

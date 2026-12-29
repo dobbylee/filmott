@@ -33,7 +33,6 @@ export default function UserManagement() {
   const [searchInput, setSearchInput] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
 
-  // 확인 모달 상태
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     userId: number;
@@ -124,7 +123,6 @@ export default function UserManagement() {
     <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
       <h2 className="mb-4 text-lg font-bold text-white">유저 관리</h2>
 
-      {/* 검색 + 필터 */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <form onSubmit={handleSearch} className="flex flex-1 gap-2">
           <div className="relative flex-1">
@@ -155,10 +153,8 @@ export default function UserManagement() {
         </select>
       </div>
 
-      {/* 에러 */}
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
 
-      {/* 테이블 */}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -239,7 +235,6 @@ export default function UserManagement() {
         </table>
       </div>
 
-      {/* 페이지네이션 */}
       {data && data.totalPages > 1 && (
         <div className="mt-4 flex items-center justify-center gap-3">
           <button
@@ -264,7 +259,6 @@ export default function UserManagement() {
         </div>
       )}
 
-      {/* 확인 모달 */}
       {confirmModal?.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="mx-4 w-full max-w-sm rounded-2xl border border-white/10 bg-zinc-900 p-6">

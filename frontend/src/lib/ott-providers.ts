@@ -1,7 +1,7 @@
 export interface OttProvider {
   id: string;
   name: string;
-  logoUrl: string; // TMDB 이미지 전체 URL
+  logoUrl: string;
 }
 
 // [동기화 주의] backend/src/common/ott-providers.ts의 OTT_PROVIDERS와 동일 데이터

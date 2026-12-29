@@ -26,7 +26,6 @@ export async function generateMetadata({
   };
 }
 
-/* 영화/시리즈 탭: 페이지네이션 */
 async function PaginatedResults({
   query,
   type,
@@ -52,7 +51,6 @@ async function PaginatedResults({
   );
 }
 
-/* 전체/인물 탭: 더보기 패턴 */
 async function LoadMoreResults({
   query,
   type,
@@ -113,12 +111,10 @@ async function SearchResults({
     );
   }
 
-  // 영화/시리즈: 페이지네이션
   if (type === 'movie' || type === 'tv') {
     return <PaginatedResults query={query} type={type} page={page} />;
   }
 
-  // 전체/인물: 더보기
   return <LoadMoreResults query={query} type={type === 'person' ? 'person' : undefined} />;
 }
 

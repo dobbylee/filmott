@@ -50,7 +50,6 @@ export default function ReviewCard({ review, showInteractions = true, initialLik
   return (
     <>
       <div className="rounded-lg border border-border bg-card p-4">
-        {/* 상단: 아바타 + 닉네임 + 별점 + 댓글 (왼쪽) / 좋아요 (오른쪽) */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <UserAvatar user={review.user} size="lg" linkToProfile={!isInactiveUser(review.user)} userId={review.userId} />
@@ -97,14 +96,12 @@ export default function ReviewCard({ review, showInteractions = true, initialLik
           )}
         </div>
 
-        {/* 코멘트 */}
         {review.comment && (
           <p className="mt-3 text-sm leading-relaxed text-card-foreground">
             {review.comment}
           </p>
         )}
 
-        {/* ADMIN 삭제 */}
         {isAdmin && !showDeleteConfirm && (
           <div className="mt-3 flex items-center justify-end">
             <button

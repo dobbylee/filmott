@@ -39,13 +39,11 @@ export default function SearchResultSections({
   const handlePersonMore = useCallback(async () => {
     const nextVisible = personVisible + PERSON_INITIAL;
 
-    // 이미 로드된 데이터 내에서 더 보여줄 수 있으면 확장만
     if (nextVisible <= persons.length) {
       setPersonVisible(nextVisible);
       return;
     }
 
-    // 서버에서 다음 페이지 로드
     setIsLoadingPerson(true);
     try {
       const nextPage = personPage + 1;
@@ -56,7 +54,6 @@ export default function SearchResultSections({
       setPersonPage(nextPage);
       setPersonVisible(nextVisible);
     } catch {
-      // 실패 시 로드된 데이터 내에서 최대한 보여주기
       setPersonVisible(persons.length);
     } finally {
       setIsLoadingPerson(false);
@@ -74,7 +71,6 @@ export default function SearchResultSections({
     setIsLoadingContent(true);
     try {
       const nextPage = contentPage + 1;
-      // 전체 모드: 영화+시리즈 각각 다음 페이지 가져옴
       const [movieRes, tvRes] = await Promise.all([
         api.get<TmdbSearchResult>(
           `/contents/search?q=${encodeURIComponent(query)}&type=movie&page=${nextPage}`,

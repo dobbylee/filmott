@@ -14,7 +14,6 @@ export default function MonthSection({ monthGroup, likedIds, onMutate }: MonthSe
 
   return (
     <section className="mb-8">
-      {/* Month header */}
       <div className="mb-3 flex items-baseline gap-2">
         <h3 className="text-2xl font-bold text-white">
           {month}월
@@ -24,7 +23,6 @@ export default function MonthSection({ monthGroup, likedIds, onMutate }: MonthSe
         </span>
       </div>
 
-      {/* Cards */}
       <div className="space-y-3">
         {items.map((item) => (
           <WatchlistCard

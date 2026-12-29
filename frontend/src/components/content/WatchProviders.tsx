@@ -7,7 +7,6 @@ interface WatchProvidersProps {
   compact?: boolean;
 }
 
-// "Netflix Standard with Ads" → "Netflix"처럼 같은 서비스의 광고 버전을 제거
 const ADS_PROVIDER_IDS = new Set([
   1796,  // Netflix Standard with Ads
   1899,  // Disney+ Standard with Ads

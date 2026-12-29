@@ -29,9 +29,6 @@ function hasMessage(value: unknown): value is { message: string } {
   );
 }
 
-/**
- * 서버 컴포넌트에서 백엔드 API를 호출하기 위한 fetch 래퍼
- */
 export async function fetchApi<T>(
   path: string,
   options?: RequestInit,

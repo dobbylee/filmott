@@ -127,13 +127,7 @@ export interface RelatedContent {
 
 export const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
-/**
- * TMDB 장르 ID -> 한글명 매핑.
- *
- * [동기화 주의]
- * 백엔드 backend/src/common/constants.ts의 GENRE_NAME_MAP과 동일한 데이터.
- * 한쪽을 수정하면 반드시 다른 쪽도 함께 업데이트할 것.
- */
+/** [동기화 주의] backend/src/common/constants.ts의 GENRE_NAME_MAP과 같아야 한다. */
 export const GENRE_MAP: Record<number, string> = {
   28: '액션',
   12: '모험',
@@ -200,11 +194,7 @@ export const TV_GENRES = [
   { id: 10768, name: '전쟁 & 정치' },
 ];
 
-/**
- * OTT 제공사 목록.
- * logo는 TMDB logo_path 원본 형식 (예: '/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg').
- * 이미지 렌더링 시: `${TMDB_IMAGE_BASE}/original${provider.logo}` 형식으로 조합.
- */
+/** logo는 TMDB logo_path 원본이므로 `${TMDB_IMAGE_BASE}/original`을 앞에 붙여 쓴다. */
 export const OTT_PROVIDERS = [
   { id: 8, name: '넷플릭스', logo: '/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg' },
   { id: 1883, name: '티빙', logo: '/qHThQdkJuROK0k5QTCrknaNukWe.jpg' },

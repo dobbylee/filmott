@@ -57,7 +57,6 @@ export default function ReviewFormModal({
     setWatchedAt(toDateInputValue(initialWatchedAtValue));
   }, [initialWatchedAtValue]);
 
-  // 기존 watched 기록이 있으면 감상일을 기본값으로 사용한다.
   useEffect(() => {
     if (forceWatchedAtInput || hasProvidedWatchedAt) return;
     api.get<WatchlistStatusResponse>(`/watchlist/me/status?contentId=${contentId}`)

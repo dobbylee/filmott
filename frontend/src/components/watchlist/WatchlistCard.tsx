@@ -48,7 +48,6 @@ export default function WatchlistCard({ item, initialLiked = false, onMutate }: 
   return (
     <>
       <div className="group relative flex gap-4 rounded-2xl border border-white/[0.03] bg-white/[0.02] p-4 hover:bg-white/5 transition-colors">
-        {/* 일(day) 숫자 + 구분선 */}
         {status === 'watched' && (
           <>
             <button
@@ -65,7 +64,6 @@ export default function WatchlistCard({ item, initialLiked = false, onMutate }: 
           </>
         )}
 
-        {/* Poster + Title */}
         <div className="flex-shrink-0 flex flex-col items-center gap-1.5">
           <Link href={href} className="relative h-[100px] w-[66px] overflow-hidden rounded-lg shadow-lg">
             {posterSrc ? (
@@ -89,11 +87,9 @@ export default function WatchlistCard({ item, initialLiked = false, onMutate }: 
           </Link>
         </div>
 
-        {/* Info */}
         <div className="flex-1 min-w-0 flex flex-col">
           {status === 'watched' ? (
             <div className="flex gap-3 h-full">
-              {/* 왼쪽: 리뷰 정보 */}
               <div className="flex-1 min-w-0 flex flex-col">
                 {review ? (
                   <>
@@ -133,7 +129,6 @@ export default function WatchlistCard({ item, initialLiked = false, onMutate }: 
                 )}
               </div>
 
-              {/* 오른쪽: 좋아요 / 영화·연도 */}
               <div className="flex flex-col items-end justify-between flex-shrink-0">
                 {review && (
                   <LikeButton

@@ -56,10 +56,8 @@ export default function RankingCard({ item }: RankingCardProps) {
           </div>
         )}
         
-        {/* 오버레이 그라디언트 (호버 시 진해짐) */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-60 group-hover:opacity-90 transition-opacity duration-300" />
 
-        {/* 순위 배지 (네온 스타일) */}
         {item.rank !== undefined && (
           <div className="absolute top-2 left-2 flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-700 to-indigo-600 text-sm font-black text-white shadow-[0_0_15px_rgba(192,38,211,0.5)]">
             {item.rank}
@@ -71,7 +69,6 @@ export default function RankingCard({ item }: RankingCardProps) {
           </div>
         )}
 
-        {/* 별점 */}
         {rating && Number(rating) > 0 && (
           <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/60 backdrop-blur-md px-2 py-1 text-[11px] font-bold text-yellow-500 border border-white/10">
             <Star className="w-3 h-3 fill-current" />
@@ -79,7 +76,6 @@ export default function RankingCard({ item }: RankingCardProps) {
           </div>
         )}
 
-        {/* 타이틀 정보 (호버 시 애니메이션) */}
         <div className="absolute bottom-0 left-0 right-0 p-3 transform translate-y-2 opacity-90 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300">
           <p className="truncate text-base font-bold text-white drop-shadow-md">
             {title}

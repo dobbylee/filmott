@@ -33,7 +33,6 @@ export default function ReviewComments({
     deleteComment,
   } = useComments(reviewId);
 
-  // total 초기값을 commentCount로 설정하기 위한 별도 상태
   const [displayTotal, setDisplayTotal] = useState(commentCount);
 
   useEffect(() => {
@@ -91,7 +90,6 @@ export default function ReviewComments({
 
       {isOpen && (
         <div className="mt-2 space-y-2 pl-2 border-l-2 border-border">
-          {/* 댓글 작성 */}
           <form onSubmit={handleSubmit} className="flex gap-2">
             <input
               type="text"
@@ -112,12 +110,10 @@ export default function ReviewComments({
             </button>
           </form>
 
-          {/* 에러 메시지 */}
           {errorMessage && (
             <p className="text-xs text-destructive py-1">{errorMessage}</p>
           )}
 
-          {/* 댓글 목록 */}
           <CommentList
             comments={comments}
             currentUserId={user?.id}

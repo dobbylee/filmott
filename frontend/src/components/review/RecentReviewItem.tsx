@@ -35,7 +35,6 @@ export default function RecentReviewItem({ review }: { review: Review }) {
         </div>
       )}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* 유저 + 별점 + 댓글 */}
         <div className="mt-2 flex items-center">
           <div className="flex items-center gap-1.5">
             <UserAvatar user={review.user} size="sm" linkToProfile={!isInactiveUser(review.user)} userId={review.userId} />
@@ -61,7 +60,6 @@ export default function RecentReviewItem({ review }: { review: Review }) {
           </div>
         </div>
 
-        {/* 코멘트 */}
         {review.comment && (
           <p className="mt-4 px-3 text-sm leading-relaxed text-white/70 line-clamp-2">
             {review.comment}

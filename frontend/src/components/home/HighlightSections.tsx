@@ -3,7 +3,6 @@ import type { RankingItem } from '@/components/ranking/RankingCard';
 
 type HighlightContent = NonNullable<RankingItem['content']>;
 
-/** GET /api/highlights */
 export interface Highlights {
   popular: {
     service: { id: string; name: string };
@@ -25,10 +24,7 @@ function formatReleaseDate(date: string): string {
   return `${month}월 ${day}일`;
 }
 
-/**
- * OTT가 공개한 한국 인기작과 공개 예정작. 출처 순위에 빠진 작품이 있어 순위 번호는
- * 표시하지 않는다.
- */
+/** 출처 순위에 빠진 작품이 있어 순위 번호는 표시하지 않는다. */
 export default function HighlightSections({
   highlights: { popular, upcoming },
 }: {

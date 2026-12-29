@@ -56,24 +56,18 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-lg px-4 pb-12">
-      {/* 프로필 헤더 */}
       <div className="flex flex-col items-center pt-4 pb-6">
-        {/* 아바타 */}
         <ProfileImageUploader user={user} updateUser={handleProfileChange} />
 
-        {/* 닉네임 */}
         <NicknameEditor user={user} updateUser={handleProfileChange} />
 
         <p className="mt-1 text-sm text-white/40">{user.email}</p>
       </div>
 
-      {/* 워치리스트 통계 */}
       <WatchlistStats userId={user.id} />
 
-      {/* OTT 구독 정보 */}
       <OttSubscriptions />
 
-      {/* 로그아웃 */}
       <div className="mt-8 mb-8">
         <button
           onClick={handleLogout}
@@ -90,7 +84,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 회원 탈퇴 */}
       <DeleteAccountSection />
 
     </div>

@@ -33,7 +33,6 @@ export default function PublicProfileClient({ profile, reviews }: PublicProfileC
   const [totalPages, setTotalPages] = useState(reviews.totalPages);
   const [loading, setLoading] = useState(false);
 
-  // 자기 자신의 프로필이면 /profile로 리다이렉트
   useEffect(() => {
     if (user && user.id === profile.id) {
       router.replace('/profile');
@@ -58,7 +57,6 @@ export default function PublicProfileClient({ profile, reviews }: PublicProfileC
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-12">
-      {/* 프로필 헤더 */}
       <div className="flex flex-col items-center pt-8 pb-6">
         <UserAvatar
           user={{ nickname: profile.nickname, profileImage: profile.profileImage ?? undefined }}
@@ -71,7 +69,6 @@ export default function PublicProfileClient({ profile, reviews }: PublicProfileC
         </div>
       </div>
 
-      {/* 통계 카드 */}
       <div className="mb-8 rounded-xl border border-white/10 bg-white/[0.02] p-5">
         <div className="grid grid-cols-3 gap-4">
           <div className="flex flex-col items-center gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-4">
@@ -92,7 +89,6 @@ export default function PublicProfileClient({ profile, reviews }: PublicProfileC
         </div>
       </div>
 
-      {/* 최근 리뷰 */}
       <div>
         <h2 className="mb-4 text-lg font-semibold text-white">최근 리뷰</h2>
         {allReviews.length === 0 ? (

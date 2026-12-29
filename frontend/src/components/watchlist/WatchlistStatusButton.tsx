@@ -39,7 +39,6 @@ export default function WatchlistStatusButton({ contentId, tmdbId, contentType }
   const [isStatusLoading, setIsStatusLoading] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Fetch current status
   useEffect(() => {
     if (!user) {
       setStatus(null);
@@ -78,7 +77,6 @@ export default function WatchlistStatusButton({ contentId, tmdbId, contentType }
     };
   }, [user, tmdbId, contentType]);
 
-  // Listen for watchlist-updated events (e.g. from ReviewFormModal)
   useEffect(() => {
     const handleUpdate = () => {
       if (!user) return;
@@ -94,7 +92,6 @@ export default function WatchlistStatusButton({ contentId, tmdbId, contentType }
     return () => window.removeEventListener(WATCHLIST_UPDATED_EVENT, handleUpdate);
   }, [user, tmdbId, contentType]);
 
-  // Close dropdown on outside click
   useEffect(() => {
     if (!showDropdown) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -261,7 +258,6 @@ export default function WatchlistStatusButton({ contentId, tmdbId, contentType }
     }
   };
 
-  // Button appearance by status
   const getButtonContent = () => {
     if (isLoading) {
       return (

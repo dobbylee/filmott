@@ -233,7 +233,6 @@ export async function sendChatMessage(
     }
   }
 
-  // 스트림 종료 후 버퍼에 남은 데이터 처리
   if (buffer.trim()) {
     const remainingLines = buffer.split('\n');
     for (const line of remainingLines) {

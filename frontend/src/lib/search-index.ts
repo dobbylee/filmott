@@ -59,8 +59,7 @@ const DESCRIPTION_MAX_LENGTH = 160;
 const TITLE_MAX_OTTS = 2;
 /**
  * 오래 갱신되지 않은 OTT 정보는 틀릴 수 있어 검색 문구에서 뺀다.
- * [동기화 주의]
- * 백엔드 backend/src/contents/services/content-indexing.service.ts의 PROVIDER_MAX_AGE_DAYS(OTT 모음)와 같아야 한다.
+ * [동기화 주의] backend/src/contents/services/content-indexing.service.ts의 PROVIDER_MAX_AGE_DAYS와 같아야 한다.
  */
 const OTT_MAX_AGE_MS = 37 * 24 * 60 * 60 * 1000;
 
@@ -79,7 +78,6 @@ type SearchMetadataContent = Pick<ContentDetail, 'title'> &
   >;
 
 /**
- * 검색 결과에 보일 작품 title과 description.
  * 줄거리만으로는 다른 영화 사이트와 구분되지 않아 연도·OTT·평점·리뷰를 앞에 둔다.
  * OTT 정보는 며칠 늦을 수 있으므로 "지금 볼 수 있다"고 쓰지 않는다.
  */

@@ -32,7 +32,6 @@ export default function NicknameSetupModal() {
   const [nicknameStatus, setNicknameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
   const nicknameTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // body 스크롤 잠금
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     return () => {
@@ -40,7 +39,6 @@ export default function NicknameSetupModal() {
     };
   }, []);
 
-  // 닉네임 중복 체크 (디바운스, 유효성 통과 시만)
   const checkNickname = useCallback((value: string) => {
     if (nicknameTimerRef.current) clearTimeout(nicknameTimerRef.current);
     const validationErr = validateNickname(value);

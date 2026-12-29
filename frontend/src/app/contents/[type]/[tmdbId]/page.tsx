@@ -315,9 +315,7 @@ export default async function ContentDetailPage({
         contentType={type}
         updatedAt={content.updatedAt}
       />
-      {/* 상단: 백드롭 + 포스터 + 기본 정보 */}
       <div className="relative">
-        {/* 백드롭 */}
         {content.backdropUrl ? (
           <div className="relative h-[40vh] w-full bg-[#050505] md:h-[70vh] md:max-h-[760px]">
             <div className="relative mx-auto h-full w-full max-w-[1920px] overflow-hidden">
@@ -336,14 +334,12 @@ export default async function ContentDetailPage({
           <div className="h-[200px] w-full bg-gradient-to-b from-white/5 to-transparent md:h-[280px]" />
         )}
 
-        {/* 포스터 + 메타 정보 */}
         <div className="relative mx-auto max-w-7xl px-4">
           <div
             className={`flex gap-6 ${
               content.backdropUrl ? '-mt-32 md:-mt-48' : 'mt-6'
             }`}
           >
-            {/* 포스터 */}
             <div className="hidden flex-shrink-0 md:block -mt-8">
               <div className="relative h-[270px] w-[180px] overflow-hidden rounded-lg shadow-xl md:h-[330px] md:w-[220px]">
                 {content.posterUrl ? (
@@ -363,9 +359,7 @@ export default async function ContentDetailPage({
               </div>
             </div>
 
-            {/* 텍스트 정보 */}
             <div className="relative flex-1 pt-2">
-              {/* 모바일 포스터 */}
               <div className="mb-4 md:hidden">
                 <div className="relative h-[200px] w-[133px] overflow-hidden rounded-lg shadow-xl">
                   {content.posterUrl ? (
@@ -422,7 +416,6 @@ export default async function ContentDetailPage({
                 </span>
               </div>
 
-              {/* 장르 태그 */}
               {genres.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {genres.map((g) => (
@@ -436,14 +429,12 @@ export default async function ContentDetailPage({
                 </div>
               )}
 
-              {/* OTT 플랫폼 로고 */}
               {content.watchProviders && (
                 <div className="mt-4">
                   <WatchProviders data={content.watchProviders as WatchProviderData} compact />
                 </div>
               )}
 
-              {/* 기록하기 버튼 */}
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <WatchlistStatusButton
                   contentId={content.id}
@@ -461,9 +452,7 @@ export default async function ContentDetailPage({
         </div>
       </div>
 
-      {/* 중단: 줄거리, 출연진, OTT */}
       <div className="mx-auto max-w-7xl px-4 pt-12 pb-8 space-y-12 md:pt-16 md:space-y-16">
-        {/* 줄거리 */}
         {content.overview && (
           <section>
             <h2 className="mb-3 text-lg font-bold">줄거리</h2>
@@ -487,14 +476,12 @@ export default async function ContentDetailPage({
           contentType={content.contentType}
         />
 
-        {/* 출연진 */}
         {content.credits.length > 0 && (
           <section>
             <CastCarousel cast={content.credits} />
           </section>
         )}
 
-        {/* 하단: 리뷰 목록 */}
         <section id="reviews" className="scroll-mt-24">
           <Suspense
             fallback={

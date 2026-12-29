@@ -23,7 +23,6 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // 이미 재시도한 요청이면 더 이상 재시도하지 않음
     if (originalRequest._retry) {
       return Promise.reject(error);
     }

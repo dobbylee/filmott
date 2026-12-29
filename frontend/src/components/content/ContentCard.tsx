@@ -41,10 +41,8 @@ export default function ContentCard({ item, prefetch }: ContentCardProps) {
           </div>
         )}
         
-        {/* 오버레이 그라디언트 */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-60 group-hover:opacity-90 transition-opacity duration-300" />
 
-        {/* 별점 */}
         {rating && Number(rating) > 0 && (
           <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/60 backdrop-blur-md px-2 py-1 text-[11px] font-bold text-yellow-500 border border-white/10">
             <Star className="w-3 h-3 fill-current" />
@@ -52,7 +50,6 @@ export default function ContentCard({ item, prefetch }: ContentCardProps) {
           </div>
         )}
 
-        {/* 타이틀 정보 (호버 시 애니메이션) */}
         <div className="absolute bottom-0 left-0 right-0 p-3 transform translate-y-1 opacity-90 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300">
           <p className="truncate text-sm sm:text-base font-bold text-white drop-shadow-md">
             {title}

@@ -22,21 +22,17 @@ function WatchlistListContent() {
   const activeStatus: WatchlistStatus = statusParam === 'want_to_watch' ? 'want_to_watch' : 'watched';
   const yearParam = searchParams.get('year');
 
-  // want_to_watch state
   const [wtwItems, setWtwItems] = useState<WantToWatchResponse['items']>([]);
   const [wtwTotal, setWtwTotal] = useState(0);
   const [wtwHasMore, setWtwHasMore] = useState(false);
   const [wtwLoadingMore, setWtwLoadingMore] = useState(false);
 
-  // watched state
   const [watchedYears, setWatchedYears] = useState<number[]>([]);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [watchedData, setWatchedData] = useState<WatchedByYearResponse | null>(null);
 
-  // tab counts (total)
   const [counts, setCounts] = useState<{ watchedCount: number; wantToWatchCount: number } | null>(null);
 
-  // shared state
   const [likedIds, setLikedIds] = useState<Set<number>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
 
@@ -47,7 +43,6 @@ function WatchlistListContent() {
     }
   }, [user, authLoading, router, openAuthModal]);
 
-  // Fetch liked IDs for a list of items
   const fetchLikedIds = useCallback(async (items: { review?: { id: number } }[]) => {
     const reviewIds = items
       .filter((item) => item.review?.id)
@@ -62,14 +57,12 @@ function WatchlistListContent() {
     }
   }, []);
 
-  // Fetch watched years on mount (when watched tab)
   const fetchWatchedYears = useCallback(async () => {
     if (!user) return;
     try {
       const res = await api.get<WatchedYearsResponse>('/watchlist/me/watched-years');
       setWatchedYears(res.data.years);
 
-      // Determine selected year
       const currentYear = Number(getKoreaDateInputValue().slice(0, 4));
       const yearFromParam = yearParam ? parseInt(yearParam, 10) : null;
 
@@ -90,7 +83,6 @@ function WatchlistListContent() {
     }
   }, [user, yearParam]);
 
-  // Fetch watched data for selected year
   const fetchWatchedByYear = useCallback(async () => {
     if (!user || selectedYear === null) return;
     setIsLoading(true);
@@ -100,7 +92,6 @@ function WatchlistListContent() {
       );
       setWatchedData(res.data);
 
-      // Collect all items across months for liked IDs
       const allItems = res.data.months.flatMap((m) => m.items);
       await fetchLikedIds(allItems);
     } catch {
@@ -110,7 +101,6 @@ function WatchlistListContent() {
     }
   }, [user, selectedYear, fetchLikedIds]);
 
-  // Fetch want_to_watch list (first page)
   const fetchWantToWatch = useCallback(async () => {
     if (!user) return;
     setIsLoading(true);
@@ -126,7 +116,6 @@ function WatchlistListContent() {
     }
   }, [user]);
 
-  // Load more want_to_watch items
   const loadMoreWtw = useCallback(async () => {
     if (!user || wtwLoadingMore) return;
     setWtwLoadingMore(true);
@@ -143,7 +132,6 @@ function WatchlistListContent() {
     }
   }, [user, wtwItems.length, wtwLoadingMore]);
 
-  // Fetch total counts on mount
   useEffect(() => {
     if (!user) return;
     api.get<{ watchedCount: number; wantToWatchCount: number }>('/watchlist/me/counts')
@@ -151,7 +139,6 @@ function WatchlistListContent() {
       .catch(() => {});
   }, [user]);
 
-  // Main effect: fetch data based on active tab
   useEffect(() => {
     if (!user) return;
     if (activeStatus === 'watched') {
@@ -161,7 +148,6 @@ function WatchlistListContent() {
     }
   }, [user, activeStatus, fetchWatchedYears, fetchWantToWatch]);
 
-  // Fetch watched data when year changes
   useEffect(() => {
     if (activeStatus === 'watched' && selectedYear !== null) {
       fetchWatchedByYear();
@@ -196,7 +182,6 @@ function WatchlistListContent() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-12">
-      {/* Back link */}
       <Link
         href="/profile"
         className="mb-4 inline-flex items-center gap-1 text-sm text-white/40 hover:text-white transition-colors"
@@ -205,7 +190,6 @@ function WatchlistListContent() {
         프로필로 돌아가기
       </Link>
 
-      {/* Tabs */}
       <div className="mb-6 flex rounded-xl border border-white/10 bg-white/[0.02] p-1">
         <button
           onClick={() => setTab('watched')}
@@ -237,10 +221,8 @@ function WatchlistListContent() {
         </button>
       </div>
 
-      {/* Watched tab content */}
       {activeStatus === 'watched' && (
         <>
-          {/* Year filter */}
           {watchedYears.length > 0 && selectedYear !== null && (
             <div className="mb-6 flex items-center gap-3">
               <YearFilter
@@ -295,7 +277,6 @@ function WatchlistListContent() {
         </>
       )}
 
-      {/* Want to watch tab content */}
       {activeStatus === 'want_to_watch' && (
         <>
           {isLoading ? (

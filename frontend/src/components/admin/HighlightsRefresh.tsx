@@ -5,7 +5,6 @@ import { RefreshCw, Check, AlertCircle } from 'lucide-react';
 import api from '@/lib/api';
 import { getErrorMessage } from '@/utils/error';
 
-/** POST /api/highlights/refresh */
 interface RefreshResult {
   running?: boolean;
   failedLists?: string[];
@@ -32,7 +31,6 @@ export default function HighlightsRefresh() {
     try {
       const { data } = await api.post<RefreshResult>('/highlights/refresh');
       setState({ status: 'success', message: resultMessage(data) });
-      // 3초 후 idle로 복원
       setTimeout(() => setState(IDLE), 3000);
     } catch (err) {
       setState({ status: 'error', message: getErrorMessage(err) });

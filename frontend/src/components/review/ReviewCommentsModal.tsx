@@ -35,7 +35,6 @@ export default function ReviewCommentsModal({ review, onClose }: ReviewCommentsM
     deleteComment,
   } = useComments(review.id);
 
-  // ESC 키 + body overflow 제어
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -83,7 +82,6 @@ export default function ReviewCommentsModal({ review, onClose }: ReviewCommentsM
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="fixed inset-0 bg-black/60" onClick={() => onClose(total)} />
       <div ref={modalRef} className="relative flex max-h-[80vh] w-full max-w-lg flex-col rounded-xl border border-border bg-card shadow-2xl">
-        {/* 헤더 */}
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <h2 className="text-base font-bold">댓글</h2>
           <button
@@ -94,9 +92,7 @@ export default function ReviewCommentsModal({ review, onClose }: ReviewCommentsM
           </button>
         </div>
 
-        {/* 스크롤 영역 */}
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          {/* 리뷰 원문 */}
           <div className="mb-4 rounded-lg bg-white/5 p-4">
             <div className="flex items-center gap-2">
               <UserAvatar user={review.user} size="lg" />
@@ -116,12 +112,10 @@ export default function ReviewCommentsModal({ review, onClose }: ReviewCommentsM
             <span className="text-[10px] text-muted-foreground mt-2 block">{formatCommentDate(review.createdAt)}</span>
           </div>
 
-          {/* 댓글 수 */}
           <p className="mb-3 text-xs font-medium text-muted-foreground">
             댓글 {total}개
           </p>
 
-          {/* 댓글 목록 */}
           <CommentList
             comments={comments}
             currentUserId={user?.id}
@@ -134,14 +128,12 @@ export default function ReviewCommentsModal({ review, onClose }: ReviewCommentsM
           />
         </div>
 
-        {/* 에러 메시지 */}
         {errorMessage && (
           <div className="px-5">
             <p className="text-xs text-destructive py-1">{errorMessage}</p>
           </div>
         )}
 
-        {/* 댓글 입력 (하단 고정) */}
         <div className="border-t border-border px-5 py-3">
           <form onSubmit={handleSubmit} className="flex gap-2">
             <input

@@ -36,7 +36,6 @@ export default function PersonCard({ person }: PersonCardProps) {
       className="group block hover:-translate-y-1 transition-all duration-300"
     >
       <div className="flex flex-col items-center gap-3 rounded-2xl bg-white/5 border border-white/5 p-4 transition-colors group-hover:bg-white/10 group-hover:border-white/10">
-        {/* Profile Image */}
         <div className="relative h-24 w-24 flex-shrink-0 overflow-hidden rounded-full bg-white/5 border border-white/10">
           {person.profile_path ? (
             <TmdbImage
@@ -53,7 +52,6 @@ export default function PersonCard({ person }: PersonCardProps) {
           )}
         </div>
 
-        {/* Info */}
         <div className="min-w-0 text-center">
           <p className="truncate text-sm font-bold text-white group-hover:text-primary transition-colors">
             {person.name ?? '이름 없음'}
