@@ -21,7 +21,6 @@ import { MonitoringModule } from './monitoring/monitoring.module';
   imports: [
     SentryModule.forRoot(),
 
-    // Load .env file globally
     ConfigModule.forRoot({ isGlobal: true }),
 
     ScheduleModule.forRoot({
@@ -30,7 +29,6 @@ import { MonitoringModule } from './monitoring/monitoring.module';
       timeouts: process.env.NODE_ENV !== 'test',
     }),
 
-    // PostgreSQL connection via TypeORM using ConfigService
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -47,11 +45,10 @@ import { MonitoringModule } from './monitoring/monitoring.module';
         migrationsRun: true,
         extra: {
           options: '-c timezone=Asia/Seoul',
-          // pg-pool 설정
-          max: 50, // 최대 커넥션 수 (기본 10 -> 50)
-          min: 5, // 최소 유휴 커넥션
-          idleTimeoutMillis: 30000, // 유휴 커넥션 30초 후 해제
-          connectionTimeoutMillis: 5000, // 커넥션 획득 대기 최대 5초
+          max: 50,
+          min: 5,
+          idleTimeoutMillis: 30000,
+          connectionTimeoutMillis: 5000,
         },
       }),
     }),

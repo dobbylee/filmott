@@ -101,7 +101,13 @@ node ops/monitoring/render.mjs --datasource 실제_DATASOURCE_UID --out /private
 - `dashboard.json`: Grafana Dashboards → New → Import에서JSON으로가져온다. 메모리,up,현재release,remote-write지연과공개API probe,채팅·cache·background작업·응답결과·재시작·TMDB호출수를표시한다. 공개probe미설정시해당panel은No data다. "앱 지표 sample 수 / scrape 한도"는 `filmott-process` 응답 sample 수를 `sample_limit` 대비 비율로 보여 준다. "채팅 응답 시간" 행은 단계별 p50/p90과 평균(어느 단계가 느린가), 요청→첫 글자·답변 호출→첫 글자·완료까지의 p50/p90, 결과별 건수와 failed·aborted 비율, 진행 중 요청과 답변 재시도를 보여 준다. 채팅은 하루 수십~수백 건이라 추이는 1시간 창 `increase`, 요약은 선택 기간 전체(`$__range`)로 계산하고, 요청이 없는 창의 분위수(NaN)는 비워 둔다. 표본이 수십 건 미만이면 p90은 참고만 한다. integration 검사는 이 query들이 실제 Prometheus에서 값을 내는지 확인한다.
 - "cache·background·응답 결과·재시작·TMDB 호출" 행은 메모리 증가를 cache·작업량·오류·재시작과 같은 시간축에서 비교한다. 한 패널에서 가리킨 시각은 모든 패널에 함께 표시된다. 함께 늘었다는 것만으로 원인을 확정하지 않는다. `increase`를 쓰는 패널(background 실행 수, 끊긴 채팅의 분위수·건수, 응답 결과, TMDB 호출 수)의 공통 한계: 두 slot이 같은 series를 쓰므로 이전 slot으로 rollback하면 그 slot의 누적값 전체가 증가분으로 잡힐 수 있다.
   - cache: 크기 상한이 없는 `throttler`·`content_missing_detail`을 따로 그리고, 나머지 엔트리 수와 person cache의 직렬화 JSON byte 합(실제 heap 점유량과 다르다)을 옆에 둔다. 새 cache는 나머지 패널에 자동으로 나타나므로 상한이 없으면 `render.mjs`의 `unboundedCaches`에 넣는다.
-  - background 작업: 실행 중 개수는 scrape 순간값이라 그 사이에 시작해 끝난 작업은 보이지 않는다. 1시간 창 패널에는 `failed`가 있던 작업만 나타나고, 선택 기간 합계에서는 `failed`가 0보다 크면 색이 바뀐다. `failed`는 작업 밖으로 던져진 예외와 작업이 `failed`로 분류한 실행만 센다. 작업 안에서 잡아 로그·Sentry로만 남긴 오류와 일부 항목이 실패한 batch는 `succeeded`다. 작업별 뜻은 `backend/src/monitoring/background-task-metrics.ts`에 있다.
+  - background 작업: 실행 중 개수는 scrape 순간값이라 그 사이에 시작해 끝난 작업은 보이지 않는다. 1시간 창 패널에는 `failed`가 있던 작업만 나타나고, 선택 기간 합계에서는 `failed`가 0보다 크면 색이 바뀐다. `failed`는 작업 밖으로 던져진 예외와 작업이 `failed`로 분류한 실행만 센다. 작업 안에서 잡아 로그·Sentry로만 남긴 오류와 일부 항목이 실패한 batch는 `succeeded`다. 작업별 뜻은 다음과 같다.
+    - `recommendation_metadata`·`ranking_metadata`: 추천 응답 뒤, 그리고 OTT 인기작·한국 TV 수집 뒤의 metadata 배치 캐싱. `failed`는 배치 시작 전 DB 조회가 실패할 때만 오르고, 항목별 실패는 `succeeded`에 묻힌다.
+    - `content_detail_refresh`: 기한이 지난 작품 상세의 백그라운드 갱신. TMDB·저장 오류는 `failed`, 같은 작품이 이미 갱신 중이면 `skipped`다.
+    - `ranking_korean_tv`: 한국 TV 수집 cron. 내부에서 오류를 모두 삼키므로 `failed`는 오르지 않는다.
+    - `streaming_highlights`: OTT 인기작·공개 예정작 cron. 저장한 작품이 없으면 `failed`, 일부 목록만 실패하면 `succeeded`(Sentry로 보고), API 키가 없으면 `skipped`다.
+    - `person_cache_cleanup`: 인물 cache 만료 정리 cron. 예외가 날 때만 `failed`다.
+    - `refresh_token_cleanup`: 만료 refresh token 삭제 cron. DB 오류는 `failed`다.
   - 연결이 끊긴 채팅: 끊긴 뒤에도 처리 중인 요청 수, 처리가 끝나기까지의 p50/p90, 최근 1시간에 정리된 건수다. 정리된 건수가 적으면 p90은 참고만 한다.
   - 응답 결과: 10분 창의 결과별 건수와 전체 대비 `5xx`·`aborted` 비율이다. 읽는 법과 한계는 아래 "응답 실패 계층"을 따른다.
   - 재시작: active slot 프로세스가 떠 있는 시간과, 아래 "재시작 관측"의 재시작 query를 점으로 표시한다. 선만 꺾이고 점이 없으면 보통 slot 전환이다. 조회 기간이 길어 step이 창(재시작 5분, 응답 결과 10분)보다 커지면 그 사이의 변화가 빠질 수 있다.

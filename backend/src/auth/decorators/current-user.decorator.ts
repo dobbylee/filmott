@@ -1,8 +1,6 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { Request } from 'express';
 
-// Custom decorator to extract the authenticated user from the request
-// Usage: @CurrentUser() user: JwtPayload
 export const CurrentUser = createParamDecorator(
   (data: unknown, ctx: ExecutionContext) => {
     const request = ctx
@@ -12,7 +10,7 @@ export const CurrentUser = createParamDecorator(
   },
 );
 
-// Type returned by JwtStrategy.validate()
+// JwtStrategy.validate()가 반환하는 값과 같아야 한다.
 export interface JwtPayload {
   id: number;
   nickname: string;

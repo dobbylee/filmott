@@ -34,9 +34,6 @@ export class AdultContentService {
     return this.blockedIdsCache?.data.size ?? 0;
   }
 
-  /**
-   * 차단된 콘텐츠 목록 조회 (관리자용)
-   */
   async getAdultContents(
     page = 1,
     limit = 20,
@@ -59,9 +56,6 @@ export class AdultContentService {
     return { data, total, page, totalPages: Math.ceil(total / limit) };
   }
 
-  /**
-   * 관리자 수동 성인물 차단/해제
-   */
   async toggleAdult(
     tmdbId: number,
     contentType: 'movie' | 'tv',
@@ -88,9 +82,6 @@ export class AdultContentService {
     return saved;
   }
 
-  /**
-   * 인물의 전체 작품 일괄 차단 (관리자용)
-   */
   async blockPersonContents(personId: number): Promise<{
     blocked: number;
     failed: number;
@@ -102,13 +93,12 @@ export class AdultContentService {
       (item) => item.media_type === 'movie' || item.media_type === 'tv',
     );
 
-    // 중복 제거 (같은 작품에 cast+crew 양쪽 존재 가능)
+    // 같은 작품이 cast와 crew에 함께 있을 수 있다.
     const unique = new Map<string, TmdbPersonCredit>();
     for (const item of allCredits) {
       unique.set(`${item.media_type}:${item.id}`, item);
     }
 
-    // 일괄 조회: DB에 이미 존재하는 콘텐츠
     const uniqueEntries = [...unique.values()];
     const existingContents =
       uniqueEntries.length > 0
@@ -136,7 +126,6 @@ export class AdultContentService {
       existingMap.set(`${c.contentType}:${c.tmdbId}`, c);
     }
 
-    // 이미 adult=true인 항목 제외, 차단 대상 분류
     const toBlockIds: number[] = [];
     const toFetch: TmdbPersonCredit[] = [];
 
@@ -152,7 +141,6 @@ export class AdultContentService {
       }
     }
 
-    // DB에 없는 항목은 개별 fetch (TMDB API 호출 불가피)
     let failed = 0;
     for (const item of toFetch) {
       const type = item.media_type as 'movie' | 'tv';
@@ -169,7 +157,7 @@ export class AdultContentService {
       }
     }
 
-    // 일괄 update (updatedAt 수동 갱신 — update()는 @UpdateDateColumn 미동작)
+    // update()는 @UpdateDateColumn을 갱신하지 않으므로 updatedAt을 직접 넣는다.
     if (toBlockIds.length > 0) {
       await this.contentRepo.update(
         { id: In(toBlockIds) },
@@ -178,7 +166,6 @@ export class AdultContentService {
       this.invalidateBlockedIdsCache();
     }
 
-    // 차단된 콘텐츠 정보 반환 (프론트에서 캐시 무효화용)
     const blockedContents =
       toBlockIds.length > 0
         ? await this.contentRepo.find({

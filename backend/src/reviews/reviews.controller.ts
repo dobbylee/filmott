@@ -42,8 +42,6 @@ export class ReviewsController {
     return parsed;
   }
 
-  // --- CRUD (POST, PATCH, DELETE) ---
-
   @Post()
   @UseGuards(JwtAuthGuard)
   async create(@CurrentUser() user: JwtPayload, @Body() dto: CreateReviewDto) {
@@ -70,8 +68,7 @@ export class ReviewsController {
     return { message: '삭제되었습니다.' };
   }
 
-  // --- 고정 경로 GET (my, liked-ids, recent, query 기반) ---
-  // NestJS는 위에서 아래로 매칭하므로, 고정 경로를 파라미터 경로(:id) 위에 배치
+  // NestJS는 위에서 아래로 매칭하므로, 고정 경로를 파라미터 경로(:id) 위에 둔다.
 
   @Get('my')
   @UseGuards(JwtAuthGuard)
@@ -118,8 +115,6 @@ export class ReviewsController {
     return this.reviewsService.findByContent(contentId, p, s);
   }
 
-  // --- 파라미터 경로 GET (user/:userId, :id/stats) ---
-
   @Get('user/:userId')
   @UseGuards(ClientIpThrottlerGuard)
   @Throttle({ default: { ttl: 60000, limit: 60 } })
@@ -138,8 +133,6 @@ export class ReviewsController {
     return this.reviewsService.getContentStats(contentId);
   }
 
-  // --- Likes ---
-
   @Post(':id/like')
   @UseGuards(JwtAuthGuard)
   async toggleLike(
@@ -148,8 +141,6 @@ export class ReviewsController {
   ) {
     return this.reviewsService.toggleLike(user.id, id);
   }
-
-  // --- Comments ---
 
   @Post(':id/comments')
   @UseGuards(JwtAuthGuard)

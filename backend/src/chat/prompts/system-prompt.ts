@@ -119,7 +119,6 @@ export function buildSystemPrompt(
       ? `- 추천 요청 시 확정 후보 ${recommendationCandidates.length}개 중 사용자 조건에 맞는 작품만 최대 5개 선택하세요. 일부 후보를 제외해도 되며 후보 밖 작품은 보충하지 마세요.`
       : '- 추천 요청 시 확정 추천 작품이 없으면 작품 추천을 만들지 말고 선호 기준을 물어보세요.';
 
-  // 필터 맥락 설명 구성
   const filterDescriptions: string[] = [];
   if (intent) {
     if (intent.ottProviderNames.length > 0) {

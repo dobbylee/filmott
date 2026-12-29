@@ -59,9 +59,6 @@ export class PersonCatalogService {
     };
   }
 
-  /**
-   * 인물 상세 정보 (72시간 TTL 캐시)
-   */
   async getPersonDetail(personId: number): Promise<TmdbPersonDetail> {
     const cached = this.personDetailCache.get(personId);
     if (cached && Date.now() < cached.expiresAt) {
@@ -85,9 +82,6 @@ export class PersonCatalogService {
     }
   }
 
-  /**
-   * 인물 필모그래피 (movie/tv만, 최신순 정렬, 72시간 TTL 캐시)
-   */
   async getPersonCredits(personId: number): Promise<TmdbPersonCreditsResult> {
     let raw: TmdbPersonCreditsResult;
     const cached = this.personCreditsCache.get(personId);
@@ -137,7 +131,6 @@ export class PersonCatalogService {
     };
   }
 
-  /** TMDB에서 상세와 출연작을 한 번에 받아 두 캐시에 넣는다. */
   private loadPerson(personId: number): Promise<TmdbPerson> {
     const loading = this.loadingPersons.get(personId);
     if (loading) return loading;

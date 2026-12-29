@@ -35,7 +35,7 @@ import { UserRole } from './enums/user-role.enum';
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  // 닉네임 중복 체크 (인증 없이 접근 가능 -> rate limit 강화)
+  // 인증 없이 호출할 수 있어 요청 제한을 더 조인다.
   @Get('check-nickname/:nickname')
   @UseGuards(ClientIpThrottlerGuard)
   @Throttle({ default: { ttl: 60000, limit: 5 } })
@@ -44,7 +44,6 @@ export class UsersController {
     return { available };
   }
 
-  // Get current user's profile
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async getProfile(@CurrentUser() user: JwtPayload) {
@@ -55,7 +54,7 @@ export class UsersController {
     return profile;
   }
 
-  // 현재 비밀번호 확인 (400 반환, 401 아님)
+  // frontend는 401을 세션 만료로 보고 갱신을 시도하므로, 틀린 비밀번호는 400으로 답한다.
   @UseGuards(JwtAuthGuard)
   @Post('me/verify-password')
   @HttpCode(HttpStatus.OK)
@@ -73,7 +72,6 @@ export class UsersController {
     return { verified: true };
   }
 
-  // Update current user's profile
   @UseGuards(JwtAuthGuard)
   @Patch('me')
   update(
@@ -83,7 +81,6 @@ export class UsersController {
     return this.usersService.update(user.id, updateUserDto);
   }
 
-  // OTT 구독 정보 업데이트
   @UseGuards(JwtAuthGuard)
   @Patch('me/otts')
   async updateOtts(
@@ -93,7 +90,6 @@ export class UsersController {
     return this.usersService.updateSubscribedOtts(user.id, dto.otts);
   }
 
-  // Deactivate current user's account (status -> DELETED)
   @UseGuards(JwtAuthGuard)
   @Delete('me')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -101,7 +97,6 @@ export class UsersController {
     await this.usersService.deactivate(user.id);
   }
 
-  // 프로필 이미지 업로드 (multipart/form-data)
   @UseGuards(JwtAuthGuard)
   @Post('me/profile-image')
   @UseInterceptors(
@@ -117,14 +112,12 @@ export class UsersController {
     return this.usersService.updateProfileImage(user.id, file);
   }
 
-  // 프로필 이미지 삭제
   @UseGuards(JwtAuthGuard)
   @Delete('me/profile-image')
   async deleteProfileImage(@CurrentUser() user: JwtPayload) {
     return this.usersService.removeProfileImage(user.id);
   }
 
-  // ADMIN 전용: 유저 목록 조회 (검색, 상태 필터, 페이지네이션)
   @Get('admin')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
@@ -132,7 +125,6 @@ export class UsersController {
     return this.usersService.findAllForAdmin(dto);
   }
 
-  // ADMIN 전용: 유저 상태 변경 (ACTIVE/SUSPENDED)
   @Patch('admin/:id/status')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
@@ -143,8 +135,7 @@ export class UsersController {
     return this.usersService.updateStatusByAdmin(id, dto.status);
   }
 
-  // 공개 프로필 조회 (인증 불필요)
-  // 주의: :id 와일드카드이므로 고정 경로(me, admin, check-nickname) 아래에 배치
+  // :id 와일드카드이므로 고정 경로(me, admin, check-nickname) 아래에 둔다.
   @Get(':id/profile')
   @UseGuards(ClientIpThrottlerGuard)
   @Throttle({ default: { ttl: 60000, limit: 60 } })

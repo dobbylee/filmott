@@ -98,7 +98,6 @@ export class ContentMetadataService {
       : '알 수 없음';
     const contentType = content.contentType === 'tv' ? '시리즈' : '영화';
 
-    // OTT 플랫폼 추출
     const ottNames = (content.watchProviders?.flatrate || [])
       .map((p) => p.provider_name)
       .join(', ');
@@ -158,7 +157,6 @@ OTT 플랫폼: ${ottNames || '정보 없음'}
     if (signal?.aborted) return null;
     const embeddingStr = `[${embedding.join(',')}]`;
 
-    // upsert: INSERT ... ON CONFLICT 로 이중 조회 제거
     await this.dataSource.query(
       `INSERT INTO content_metadata (content_id, description, embedding)
        VALUES ($1, $2, $3::vector)
@@ -175,10 +173,7 @@ OTT 플랫폼: ${ottNames || '정보 없음'}
     }) as Promise<ContentMetadata>;
   }
 
-  /**
-   * 수집한 작품의 metadata를 뒤에서 만든다. 기다리지 않으며, 실패해도 수집 결과에
-   * 영향을 주지 않고 경고만 남긴다.
-   */
+  /** 기다리지 않으며, 실패해도 수집 결과에 영향을 주지 않고 경고만 남긴다. */
   cacheCollectedInBackground(contentIds: number[]): void {
     if (contentIds.length === 0) return;
     trackBackground(this.backgroundTasks, 'ranking_metadata', () =>
@@ -200,7 +195,6 @@ OTT 플랫폼: ${ottNames || '정보 없음'}
     const result: BatchResult = { cached: 0, skipped: 0, failed: 0 };
     if (contentIds.length === 0) return result;
 
-    // 이미 캐싱된 content_id 조회
     const existingRows: { content_id: number }[] = await this.dataSource.query(
       `SELECT content_id FROM content_metadata WHERE content_id = ANY($1::int[])`,
       [contentIds],
@@ -214,7 +208,7 @@ OTT 플랫폼: ${ottNames || '정보 없음'}
       try {
         await this.cacheContentMetadata(contentId, false);
         result.cached++;
-        // Rate limit 방어: 100ms 딜레이
+        // Rate limit 방어
         await new Promise((resolve) => setTimeout(resolve, 100));
       } catch (error) {
         result.failed++;

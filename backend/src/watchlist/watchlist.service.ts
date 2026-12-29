@@ -32,14 +32,10 @@ export class WatchlistService {
     private readonly revalidateService: RevalidateService,
   ) {}
 
-  /**
-   * Add content to watchlist (upsert pattern)
-   */
   async addToWatchlist(
     userId: number,
     dto: AddToWatchlistDto,
   ): Promise<Watchlist> {
-    // Ensure content exists in DB
     const content = await this.contentCatalogService.findOrFetchByTmdbId(
       dto.tmdbId,
       dto.contentType,
@@ -52,13 +48,11 @@ export class WatchlistService {
       dto.status,
     );
 
-    // Check if already in watchlist
     const existing = await this.watchlistRepo.findOne({
       where: { userId, contentId: content.id },
     });
 
     if (existing) {
-      // Update status
       existing.status = dto.status;
       existing.watchedAt =
         dto.status === 'watched'
@@ -67,7 +61,6 @@ export class WatchlistService {
       return this.watchlistRepo.save(existing);
     }
 
-    // Create new entry
     const watchlist = this.watchlistRepo.create({
       userId,
       contentId: content.id,
@@ -81,9 +74,6 @@ export class WatchlistService {
     return this.watchlistRepo.save(watchlist);
   }
 
-  /**
-   * Add to watchlist by contentId (used by ReviewsService on review creation)
-   */
   async addToWatchlistByContentId(
     userId: number,
     contentId: number,
@@ -117,9 +107,6 @@ export class WatchlistService {
     );
   }
 
-  /**
-   * Update watchlist item status
-   */
   async updateStatus(
     userId: number,
     watchlistId: number,
@@ -159,9 +146,6 @@ export class WatchlistService {
     return this.watchlistRepo.save(item);
   }
 
-  /**
-   * Remove from watchlist
-   */
   async removeFromWatchlist(
     userId: number,
     watchlistId: number,
@@ -196,10 +180,6 @@ export class WatchlistService {
     }
   }
 
-  /**
-   * Get my watchlist with pagination
-   * When status='watched', LEFT JOIN review for user's review on that content
-   */
   async getMyWatchlist(
     userId: number,
     status: 'want_to_watch' | 'watched',
@@ -214,7 +194,6 @@ export class WatchlistService {
       .where('w.userId = :userId', { userId })
       .andWhere('w.status = :status', { status });
 
-    // If watched, also join user's review for that content + commentsCount
     if (status === 'watched') {
       qb.leftJoinAndMapOne(
         'w.review',
@@ -237,9 +216,6 @@ export class WatchlistService {
     };
   }
 
-  /**
-   * Get want_to_watch items with cursor-based pagination
-   */
   async getWantToWatchAll(userId: number, limit = 30, offset = 0) {
     const safeLimit = Math.min(Math.max(limit, 1), 100);
     const safeOffset = Math.max(offset, 0);
@@ -257,9 +233,6 @@ export class WatchlistService {
     return { items, total, hasMore: safeOffset + items.length < total };
   }
 
-  /**
-   * Get counts for watched and want_to_watch
-   */
   async getMyWatchlistCounts(userId: number) {
     const [watchedCount, wantToWatchCount] = await Promise.all([
       this.watchlistRepo.count({ where: { userId, status: 'watched' } }),
@@ -269,9 +242,6 @@ export class WatchlistService {
     return { watchedCount, wantToWatchCount };
   }
 
-  /**
-   * Get distinct years where user has watched content
-   */
   async getWatchedYears(userId: number): Promise<{ years: number[] }> {
     const result = await this.watchlistRepo
       .createQueryBuilder('w')
@@ -288,9 +258,6 @@ export class WatchlistService {
     return { years };
   }
 
-  /**
-   * Get watched items grouped by month for a specific year
-   */
   async getWatchedByYear(userId: number, year: number) {
     const startDate = `${year}-01-01`;
     const endDate = `${year + 1}-01-01`;
@@ -317,19 +284,17 @@ export class WatchlistService {
 
     const items = await qb.getMany();
 
-    // Group by month in JS
     const monthMap = new Map<number, typeof items>();
     for (const item of items) {
       const effectiveDate =
         item.watchedAt ?? getKoreaDateString(item.updatedAt);
-      const month = Number(effectiveDate.slice(5, 7)); // 1~12
+      const month = Number(effectiveDate.slice(5, 7));
       if (!monthMap.has(month)) {
         monthMap.set(month, []);
       }
       monthMap.get(month)!.push(item);
     }
 
-    // Build months array sorted 12 -> 1 (newest first)
     const months = Array.from(monthMap.entries())
       .sort((a, b) => b[0] - a[0])
       .map(([month, monthItems]) => ({
@@ -345,9 +310,6 @@ export class WatchlistService {
     };
   }
 
-  /**
-   * Get watchlist status for a specific content (by DB contentId)
-   */
   async getWatchlistStatus(userId: number, contentId: number) {
     const item = await this.watchlistRepo.findOne({
       where: { userId, contentId },
@@ -360,9 +322,6 @@ export class WatchlistService {
     };
   }
 
-  /**
-   * Get watchlist status by tmdbId (for detail page button)
-   */
   async getWatchlistStatusByTmdbId(
     userId: number,
     tmdbId: number,

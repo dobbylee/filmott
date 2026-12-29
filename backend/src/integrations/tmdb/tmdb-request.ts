@@ -1,7 +1,6 @@
 /**
- * TMDB로 보낸 HTTP 요청의 종류. 지표 label로 쓰므로 이 목록만 쓴다.
- * content_detail: 작품 상세, person: 인물 상세·출연작, search: 검색, discover: 조건 탐색,
- * other: 그 밖(인기·상영 중 목록, OTT 제공 정보만 조회 등)
+ * 지표 label로 쓰므로 이 목록만 쓴다. person은 인물 상세·출연작, discover는 조건 탐색,
+ * other는 인기·상영 중 목록과 OTT 제공 정보만 조회 등 그 밖의 요청이다.
  */
 export const TMDB_REQUEST_KINDS = [
   'content_detail',

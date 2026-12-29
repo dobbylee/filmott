@@ -150,7 +150,6 @@ export class AuthService {
         throw new UnauthorizedException('정지된 계정입니다.');
       }
 
-      // Rotation: 기존 토큰 삭제 후 새 토큰 쌍 발급
       await manager.remove(tokenEntity);
 
       const payload = {
@@ -269,7 +268,6 @@ export class AuthService {
       throw new BadRequestException('유효하지 않은 토큰 타입입니다.');
     }
 
-    // 동일 provider+providerId로 이미 가입된 유저 존재 시 ConflictException
     const existingByProvider = await this.usersService.findByProvider(
       payload.provider as SocialProfile['provider'],
       payload.providerId,
@@ -293,7 +291,6 @@ export class AuthService {
   async login(loginDto: LoginDto) {
     const user = await this.validateUser(loginDto.email, loginDto.password);
 
-    // USER 역할은 소셜 로그인만 허용, ADMIN만 이메일 로그인 가능
     if (user.role === UserRole.USER) {
       throw new UnauthorizedException('소셜 로그인을 이용해주세요.');
     }

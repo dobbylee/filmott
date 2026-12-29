@@ -40,14 +40,12 @@ export interface PublicProfile {
   wantToWatchCount: number;
 }
 
-/** 프로필 이미지 업로드 허용 MIME 타입 */
 const ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/gif',
 ];
-/** 프로필 이미지 업로드 최대 크기 (5MB) */
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 @Injectable()
@@ -90,29 +88,20 @@ export class UsersService {
     }
   }
 
-  /**
-   * 닉네임으로 사용자 조회 (DELETED 제외)
-   * ACTIVE + SUSPENDED 모두 포함 -- 닉네임 중복 체크 시 정지된 계정도 잡아야 함
-   */
+  /** 닉네임 중복 체크에서 정지된 계정도 잡아야 하므로 DELETED만 제외한다. */
   async findOne(nickname: string): Promise<User | null> {
     return this.usersRepo.findOne({
       where: { nickname, status: Not(UserStatus.DELETED) },
     });
   }
 
-  /**
-   * 이메일로 사용자 조회 (DELETED 제외)
-   * ACTIVE + SUSPENDED 모두 포함 -- 탈퇴 유저의 이메일 재사용 허용
-   */
+  /** 정지된 계정도 찾고, 탈퇴한 유저의 이메일은 다시 쓸 수 있게 DELETED만 제외한다. */
   async findByEmail(email: string): Promise<User | null> {
     return this.usersRepo.findOne({
       where: { email, status: Not(UserStatus.DELETED) },
     });
   }
 
-  /**
-   * provider + providerId로 사용자 조회 (DELETED 제외)
-   */
   async findByProvider(
     provider: AuthProvider,
     providerId: string,
@@ -140,11 +129,6 @@ export class UsersService {
     return this.toSafeUser(user);
   }
 
-  /**
-   * 공개 프로필 조회
-   * DELETED 유저: NotFoundException
-   * SUSPENDED 유저: 닉네임 마스킹, 통계 0
-   */
   async getPublicProfile(userId: number): Promise<PublicProfile> {
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     if (!user || user.status === UserStatus.DELETED) {
@@ -186,10 +170,6 @@ export class UsersService {
     };
   }
 
-  /**
-   * JWT validate용: status/role 확인을 위해 id, nickname, status, role 반환
-   * password는 제외, status는 포함 (findById와 다른 점)
-   */
   async findByIdWithStatus(
     id: number,
   ): Promise<Pick<
@@ -216,9 +196,6 @@ export class UsersService {
     return reserved.some((w) => lower.startsWith(w));
   }
 
-  /**
-   * 소셜 유저 생성 (닉네임 + provider + providerId + email(nullable) + password null)
-   */
   async createSocialUser(data: {
     nickname: string;
     provider: AuthProvider;
@@ -258,7 +235,6 @@ export class UsersService {
 
     const previousNickname = user.nickname;
 
-    // Handle nickname change
     if (updateUserDto.nickname && updateUserDto.nickname !== user.nickname) {
       if (this.isReservedNickname(updateUserDto.nickname)) {
         throw new ConflictException('사용할 수 없는 닉네임입니다.');
@@ -270,7 +246,6 @@ export class UsersService {
       user.nickname = updateUserDto.nickname;
     }
 
-    // Handle password change (LOCAL 유저만 비밀번호 변경 가능)
     if (updateUserDto.newPassword) {
       if (!updateUserDto.currentPassword) {
         throw new BadRequestException(
@@ -305,10 +280,8 @@ export class UsersService {
       throw new NotFoundException('사용자를 찾을 수 없습니다.');
     }
 
-    // 해당 유저의 모든 refresh token 삭제 (탈퇴 후 기존 토큰으로 접근 차단)
     await this.refreshTokenRepo.delete({ userId: id });
 
-    // R2 프로필 이미지가 있으면 삭제
     if (user.profileImage) {
       const key = this.extractR2Key(user.profileImage);
       if (key) {
@@ -316,7 +289,7 @@ export class UsersService {
       }
     }
 
-    // Anonymize to release unique constraints
+    // unique 제약을 풀기 위해 익명화한다.
     const timestamp = Date.now();
     user.nickname = `deleted_${user.id}_${timestamp}`;
     user.email = `deleted_${user.id}_${timestamp}@deleted.local`;
@@ -326,10 +299,6 @@ export class UsersService {
     await this.refreshReviewPages(id);
   }
 
-  /**
-   * 관리자용 유저 목록 조회
-   * DELETED 유저 제외, 닉네임/이메일 검색, 상태 필터, 페이지네이션
-   */
   async findAllForAdmin(dto: AdminGetUsersDto): Promise<AdminUsersResult> {
     const page = Math.max(1, parseInt(dto.page ?? '1', 10) || 1);
     const limit = Math.min(
@@ -380,11 +349,6 @@ export class UsersService {
     };
   }
 
-  /**
-   * 관리자용 유저 상태 변경
-   * DELETED 유저 변경 불가, ADMIN 유저 변경 불가
-   * SUSPENDED로 변경 시 해당 유저의 모든 refresh token 삭제 (즉시 세션 무효화)
-   */
   async updateStatusByAdmin(
     userId: number,
     status: UserStatus.ACTIVE | UserStatus.SUSPENDED,
@@ -405,7 +369,6 @@ export class UsersService {
     user.status = status;
     const savedUser = await this.usersRepo.save(user);
 
-    // SUSPENDED로 변경 시 해당 유저의 모든 refresh token 삭제 (즉시 세션 무효화)
     if (status === UserStatus.SUSPENDED) {
       await this.refreshTokenRepo.delete({ userId });
     }
@@ -414,10 +377,6 @@ export class UsersService {
     return this.toSafeUser(savedUser);
   }
 
-  /**
-   * 프로필 이미지 업로드
-   * sharp로 200x200 리사이즈 + webp 변환 후 R2에 업로드
-   */
   async updateProfileImage(
     userId: number,
     file: Express.Multer.File,
@@ -509,9 +468,6 @@ export class UsersService {
     }
   }
 
-  /**
-   * 프로필 이미지 삭제
-   */
   async removeProfileImage(userId: number): Promise<SafeUser> {
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     if (!user) {
@@ -531,10 +487,6 @@ export class UsersService {
     return this.toSafeUser({ ...user, profileImage: null });
   }
 
-  /**
-   * OTT 구독 정보 업데이트
-   * OTT_PROVIDERS에 정의된 id만 허용
-   */
   async updateSubscribedOtts(
     userId: number,
     otts: string[],
@@ -556,14 +508,11 @@ export class UsersService {
     return this.toSafeUser(savedUser);
   }
 
-  /**
-   * R2 Public URL에서 키를 추출한다.
-   * 외부 URL(소셜 프로필 이미지 등)은 null을 반환하여 삭제를 건너뛴다.
-   */
+  /** 외부 URL(소셜 프로필 이미지 등)은 null을 반환해 삭제 대상에서 뺀다. */
   private extractR2Key(url: string): string | null {
     const publicUrl = this.r2Storage.getPublicUrl();
     if (!url.startsWith(publicUrl)) return null;
-    return url.slice(publicUrl.length + 1); // +1 for '/'
+    return url.slice(publicUrl.length + 1);
   }
 
   private toSafeUser(user: User): SafeUser {

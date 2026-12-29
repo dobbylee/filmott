@@ -48,5 +48,4 @@ export class User {
   createdAt!: Date;
 }
 
-// User without password - safe to return to client
 export type SafeUser = Omit<User, 'password'>;

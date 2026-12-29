@@ -8,9 +8,8 @@ const DEFAULT_DAILY_LIMIT = 200;
 const DAILY_LIMIT_PER_IP = 30;
 
 /**
- * 비로그인 채팅의 하루 전체 상한. IP별 제한을 여러 IP로 피해도 AI 비용이
- * 끝없이 늘지 않게 한다. 프로세스 메모리에 세므로 재시작하면 0부터 다시 센다.
- * 상한은 backend/.env.production의 CHAT_ANONYMOUS_DAILY_LIMIT로 바꾼다.
+ * IP별 제한을 여러 IP로 피해도 비로그인 채팅의 AI 비용이 끝없이 늘지 않게 한다.
+ * 프로세스 메모리에 세므로 재시작하면 0부터 다시 센다.
  */
 @Injectable()
 export class AnonymousChatQuotaService {

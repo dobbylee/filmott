@@ -2,10 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Counter, Gauge, Histogram } from '@prometheus-io/client';
 import { MetricsRegistry } from '../monitoring/metrics-registry';
 
-// context: 사용자 정보·metadata 확인, intent: 의도 분석 AI 호출,
-// reference: 참조 작품 임베딩(DB·TMDB·임베딩 호출, 참조 작품이 있을 때만),
-// search: 질의 임베딩과 후보 DB 검색, answer: 답변 AI 호출(재생성 포함).
-// 첫 글자 지표는 사용자가 최종 답변의 첫 글자를 보기까지의 시간이다. reset으로 지워진 본문은 세지 않는다.
+// reference는 참조 작품이 있을 때만 재고, answer는 재생성까지 포함한다.
+// 첫 글자 지표는 최종 답변의 첫 글자가 보이기까지의 시간이다. reset으로 지워진 본문은 세지 않는다.
 export const CHAT_STAGES = [
   'context',
   'intent',
@@ -51,10 +49,7 @@ export interface ChatRequestTimer {
   finish(outcome: ChatOutcome): void;
 }
 
-/**
- * 채팅 요청의 단계별 시간과 종료 상태를 기록한다.
- * 계측 실패가 채팅 응답을 깨뜨리지 않도록 모든 기록은 예외를 삼키고 경고만 남긴다.
- */
+/** 계측 실패가 채팅 응답을 깨뜨리지 않도록 기록 예외는 삼키고 경고만 남긴다. */
 @Injectable()
 export class ChatMetrics {
   private readonly logger = new Logger(ChatMetrics.name);
@@ -132,7 +127,6 @@ export class ChatMetrics {
     const startedAt = performance.now();
     let answerAttempts = 0;
     let attemptStartedAt: number | null = null;
-    // 화면에 남아 있는 답변의 첫 조각. reset되면 비우고 다음 조각에서 다시 잰다.
     let visibleText: { at: number; attemptStartedAt: number | null } | null =
       null;
     let finished = false;

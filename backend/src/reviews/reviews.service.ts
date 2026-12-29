@@ -94,7 +94,6 @@ export class ReviewsService {
       throw new ForbiddenException('본인의 리뷰만 수정할 수 있습니다.');
     }
 
-    // rating은 null로 변경 불가
     const newRating = dto.rating !== undefined ? dto.rating : review.rating;
     if (newRating == null) {
       throw new BadRequestException('rating은 필수입니다.');

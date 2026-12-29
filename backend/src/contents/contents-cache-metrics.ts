@@ -4,7 +4,6 @@ import { AdultContentService } from './services/adult-content.service';
 import { ContentCatalogService } from './services/content-catalog.service';
 import { PersonCatalogService } from './services/person-catalog.service';
 
-/** contents 모듈이 소유한 메모리 cache의 크기를 scrape 시점에 읽게 등록한다. */
 @Injectable()
 export class ContentsCacheMetrics {
   constructor(

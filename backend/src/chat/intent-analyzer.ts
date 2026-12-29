@@ -155,11 +155,9 @@ function parseIntentResponse(raw: unknown): ParsedIntent {
   };
 }
 
-// OTT명 정규식: 한/영 변형 포함
 const OTT_PATTERN =
   /(?:넷플릭스|넷플|netflix|티빙|tving|웨이브|wavve|왓챠|watcha|디즈니플러스|디즈니\+|disney\s*plus|disney\+|애플\s*(?:TV|티비)\+?|apple\s*tv(?:\+|\s*plus)?|아마존\s*프라임|amazon\s*prime(?:\s*video)?|prime\s*video|쿠팡플레이|쿠팡|coupang\s*play)/gi;
 
-// 국가명 매핑 (한국어 → ISO)
 const COUNTRY_NAMES: Record<string, string> = {
   한국: 'KR',
   미국: 'US',
@@ -178,26 +176,22 @@ const COUNTRY_NAMES: Record<string, string> = {
   태국: 'TH',
 };
 
-// 연도/시기 표현 정규식
 const DATE_PATTERN =
   /(?:최신|요즘|올해|작년|재작년|신작|근작|최근|\d{4}년?(?:\s*대)?|\d{2}년대)/g;
 
 const ENTERTAINMENT_PATTERN = /(?:예능|버라이어티|리얼리티|토크쇼)/i;
 
-// 요청 표현 정규식 (독립적인 요청 표현만. "볼 만한", "볼 수 있는" 등 문맥 의존 표현 제외)
+// "볼 만한", "볼 수 있는"처럼 문맥에 따라 뜻이 달라지는 표현은 넣지 않는다.
 const REQUEST_PATTERN =
   /(?:추천해\s*(?:줘|주세요|줄래|줄\s*수\s*있어)?|추천|알려\s*(?:줘|주세요)|보여\s*(?:줘|주세요)|찾아\s*(?:줘|주세요)|있을까\??|있나요\??|뭐\s*있어\??|어때\??)/g;
 
-// 인물 제거 후 남는 고립 수식어 정규식
 const ORPHAN_PERSON_MODIFIER =
   /(?:감독(?:의)?|배우|나오는|주연의?|출연(?:하는|한)?)\s*/g;
 
-// 참조 작품 제거 후 남는 고립 수식어 정규식
 const ORPHAN_REFERENCE_MODIFIER =
   /(?:같은|비슷한|느낌의|느낌인|스타일의|류의|종류의)\s*/g;
 
-// 메타데이터 제거 후 남는 고립 잔여 표현 정규식 ("볼만한거" 등은 의미적 표현이므로 제외)
-// 문두: "이후 ..." / 문중: "... 중에 ..." / 문미: "... 이전"
+// "볼만한거" 등은 의미 검색에 쓰이므로 넣지 않는다.
 const ORPHAN_RESIDUAL_START = /^(?:중에|이후|이전)\s+/;
 const ORPHAN_RESIDUAL_MID = /\s+(?:중에|이후|이전)\s+/g;
 const ORPHAN_RESIDUAL_END = /\s+(?:중에|이후|이전)$/;
@@ -276,7 +270,6 @@ export class IntentAnalyzerService {
       // 모델의 null은 새 주제/불확실성일 수 있어 과거 타입으로 강제 복원하지 않는다.
       intent.genres = normalizeIntentGenres(intent.genres, intent.contentType);
 
-      // confidence 후처리: 코드에서 교차 검증
       const hasFilters =
         intent.ottProviderNames.length > 0 ||
         intent.countries.length > 0 ||
@@ -308,10 +301,8 @@ export class IntentAnalyzerService {
   buildSemanticQuery(originalQuery: string, intent: ParsedIntent): string {
     let cleaned = originalQuery;
 
-    // OTT명 제거
     cleaned = cleaned.replace(OTT_PATTERN, '');
 
-    // 인물명 제거 (intent에서 추출된 이름)
     for (const name of intent.personNames) {
       cleaned = cleaned.replace(
         new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
@@ -319,7 +310,6 @@ export class IntentAnalyzerService {
       );
     }
 
-    // 참조 작품명 제거 (intent에서 추출된 제목)
     for (const title of intent.referenceTitles) {
       cleaned = cleaned.replace(
         new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
@@ -327,58 +317,46 @@ export class IntentAnalyzerService {
       );
     }
 
-    // 국가 관련 표현 제거 (intent.countries에 값이 있을 때만)
     if (intent.countries.length > 0) {
-      // 한국어 국가명 제거
       for (const [korName, isoCode] of Object.entries(COUNTRY_NAMES)) {
         if (intent.countries.includes(isoCode)) {
           cleaned = cleaned.replace(new RegExp(korName, 'g'), '');
         }
       }
-      // 영문 ISO 코드 제거
       for (const code of intent.countries) {
         cleaned = cleaned.replace(new RegExp(`\\b${code}\\b`, 'gi'), '');
       }
     }
 
-    // 연도/시기 표현 제거
     cleaned = cleaned.replace(DATE_PATTERN, '');
 
-    // 요청 표현 제거
     cleaned = cleaned.replace(REQUEST_PATTERN, '');
 
     // 장르/분위기 표현은 의미 검색에도 필요하다. SQL 조건으로 투영된 장르나
     // 미지원 표현을 지우면 로맨틱/느와르 등의 세부 의미가 사라질 수 있다.
 
-    // OTT/국가 제거 후 남은 잔여 구문 정리 ("에서 볼 수 있는" 등)
     cleaned = cleaned.replace(/에서\s*볼\s*수\s*있는\s*(?:거|것)?/g, '');
     cleaned = cleaned.replace(/에서\s*볼\s*만한/g, '');
     cleaned = cleaned.replace(/에서\s*볼만한/g, '');
 
-    // 인물 제거 후 남는 고립 수식어 제거 ("감독", "나오는" 등)
     if (intent.personNames.length > 0) {
       cleaned = cleaned.replace(ORPHAN_PERSON_MODIFIER, '');
     }
 
-    // 참조 작품 제거 후 남는 고립 수식어 제거 ("같은", "비슷한", "느낌의" 등)
     if (intent.referenceTitles.length > 0) {
       cleaned = cleaned.replace(ORPHAN_REFERENCE_MODIFIER, '');
     }
 
-    // 메타데이터 제거 후 남는 고립 잔여 표현 제거
     cleaned = cleaned.replace(ORPHAN_RESIDUAL_START, '');
     cleaned = cleaned.replace(ORPHAN_RESIDUAL_MID, ' ');
     cleaned = cleaned.replace(ORPHAN_RESIDUAL_END, '');
 
-    // 문두/문미에 남은 고립 조사 제거 (문맥 중간의 조사는 유지)
     cleaned = cleaned.replace(/^\s*(?:에서|에|의|을|를|이|가|은|는)\s+/g, '');
     cleaned = cleaned.replace(/\s+(?:에서|에)\s*$/g, '');
 
-    // 다중 공백 정리
     cleaned = cleaned.replace(/\s+/g, ' ').trim();
 
-    // 정제 결과가 너무 짧으면 (빈 문자열 또는 의미 부족) 원본 반환
-    // 벡터 검색에서 "영화", "드라마" 같은 단일 단어보다 원본이 더 유용
+    // 벡터 검색에는 "영화", "드라마" 같은 단일 단어보다 원본이 더 유용하다.
     if (!cleaned || cleaned.length <= 3) {
       return originalQuery;
     }

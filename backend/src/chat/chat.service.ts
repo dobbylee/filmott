@@ -78,17 +78,14 @@ export class ChatService {
       throw new BadRequestException('AI 추천 기능이 현재 비활성화 상태입니다.');
     }
 
-    // 단계별 시간과 종료 상태를 기록한다. 중단·실패한 단계의 시간은 남기지 않는다.
     // 완료는 done을 실제로 보낸 요청만이다. 중단 뒤 throw된 오류는 실패가 아닌 중단이다.
     const timer = this.chatMetrics.startRequest();
-    // 연결이 끊긴 뒤에도 처리가 이어지는 시간을 잰다. 처리가 끝나면 listener를 뗀다.
     const onAbort = () => timer.markDisconnected();
     signal?.addEventListener('abort', onAbort, { once: true });
     let doneSent = false;
     const timedEmit: SseEmitter = (event, data) => {
       if (!signal?.aborted) {
         if (event === 'text') timer.markText();
-        // 지워진 본문은 첫 글자로 세지 않고, 다음 본문부터 다시 잰다.
         if (event === 'reset') timer.resetText();
         if (event === 'done') doneSent = true;
       }
@@ -124,13 +121,11 @@ export class ChatService {
   ): Promise<void> {
     const signalArgs: [] | [AbortSignal] = signal ? [signal] : [];
 
-    // 1. 사용자 컨텍스트와 OTT 구독 정보 수집
     const endContextStage = timer.startStage('context');
     const { userContext, subscribedOtts } =
       await this.chatContextService.buildChatContext(userId);
     if (signal?.aborted) return;
 
-    // 2. 대화 맥락을 합쳐서 벡터 검색 (전체 user 메시지 + 현재 메시지)
     const hasMetadata = await this.metadataService.hasAnyMetadata();
     if (signal?.aborted) return;
     endContextStage();
@@ -155,7 +150,6 @@ export class ChatService {
       userMessages.push(content);
       const searchQuery = userMessages.join(' ');
 
-      // 3. LLM 의도 분석 → 최근 대화 맥락 포함 (멀티턴)
       const endIntentStage = timer.startStage('intent');
       intent = await this.intentAnalyzer.analyzeIntent(
         content,
@@ -165,16 +159,14 @@ export class ChatService {
       if (signal?.aborted) return;
       endIntentStage();
 
-      // 4. ParsedIntent → ContentSearchFilters 변환
       const filters = buildFiltersFromIntent(intent);
 
-      // 5. 쿼리 정제: 메타데이터 키워드 제거 후 의미적 쿼리만 사용
       const semanticQuery = this.intentAnalyzer.buildSemanticQuery(
         searchQuery,
         intent,
       );
 
-      // 6. 참조 작품 임베딩 해결. 참조 작품이 없으면 바로 끝나므로 시간을 남기지 않는다.
+      // 참조 작품이 없으면 바로 끝나므로 시간을 남기지 않는다.
       const endReferenceStage =
         intent.referenceTitles.length > 0
           ? timer.startStage('reference')
@@ -192,7 +184,6 @@ export class ChatService {
         ? [...userContext.watchedTmdbIds, referenceResult.tmdbId]
         : userContext.watchedTmdbIds;
 
-      // 7. 유저 선호 추출 + 2분기 검색
       const userPref = extractUserPreference(
         userContext,
         subscribedOtts,
@@ -200,7 +191,6 @@ export class ChatService {
       );
 
       if (intent.confidence === 'high') {
-        // 구체적 요청: SQL 필터 우선, 유저 선호는 명시적 필터가 없는 필드에만 합산
         const mergedFilters: ContentSearchFilters = {
           ...filters,
           relaxableFilterKeys: [],
@@ -230,7 +220,6 @@ export class ChatService {
         }
         mergedFilters.relaxableFilterKeys = relaxableFilterKeys;
 
-        // 비선호 장르/감독 제외 (명시적 요청과 겹치지 않는 것만)
         if (userPref.excludeGenres.length > 0) {
           const effectiveExcludeGenres = userPref.excludeGenres.filter(
             (g) => !mergedFilters.genres?.includes(g),
@@ -268,9 +257,8 @@ export class ChatService {
             ...signalArgs,
           );
       } else {
-        // 모호한 요청 (confidence='low')
         if (userPref.hasData) {
-          // 유저 선호 있음: intent 필터 스킵, 유저 선호만으로 검색
+          // 모호한 요청이므로 intent 필터를 쓰지 않고 유저 선호로만 검색한다.
           const prefOnlyFilters: ContentSearchFilters = {
             relaxableFilterKeys: [],
           };
@@ -313,7 +301,6 @@ export class ChatService {
               ...signalArgs,
             );
         } else {
-          // 신규 유저: 벡터 유사도만
           similarContents =
             await this.recommendationSearchService.searchSimilar(
               semanticQuery,
@@ -328,12 +315,10 @@ export class ChatService {
       endSearchStage();
     }
 
-    // 8. 이전 대화에서 추천한 작품 제목 추출
     const previouslyRecommended = extractPreviouslyRecommendedTitles(
       history || [],
     );
 
-    // 9. 서버에서 최종 추천 후보 확정
     const confirmedRecommendationCandidates =
       this.recommendationCandidateService.selectConfirmedRecommendationCandidates(
         similarContents,
@@ -342,7 +327,6 @@ export class ChatService {
         candidateRerankContext,
       );
 
-    // 10. 시스템 프롬프트 구성 (확정 추천 후보 + 필터 맥락 포함)
     const systemPrompt = buildSystemPrompt(
       userContext,
       subscribedOtts,
@@ -354,8 +338,8 @@ export class ChatService {
 
     if (signal?.aborted) return;
 
-    // 11. GPT 구조화 응답 호출. 부분 응답 뒤 검증 실패 시 client를 reset하고 한 번 재생성한다.
-    // 첫 호출이 제때 출력을 시작하지 않아도 끊고 재생성한다. 마지막 호출은 끊지 않고 기다린다.
+    // 부분 응답을 보낸 뒤 검증에 실패하면 client를 reset하고 한 번 재생성한다.
+    // 첫 호출이 제때 출력을 시작하지 않아도 끊고 재생성하지만, 마지막 호출은 끊지 않고 기다린다.
     let resolvedResponse: {
       text: string;
       recommendations: ReturnType<

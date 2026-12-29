@@ -33,7 +33,6 @@ export class ChatController {
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
 
-    // SSE 연결 끊김 시 OpenAI 스트림 중단용
     const abortController = new AbortController();
     res.on('close', () => {
       abortController.abort();

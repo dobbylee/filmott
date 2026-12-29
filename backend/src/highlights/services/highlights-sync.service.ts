@@ -175,7 +175,6 @@ export class HighlightsSyncService {
     }
     await this.revalidateService.revalidatePath('/', ['rankings']);
     this.logger.log('OTT 인기작·공개 예정작 저장', { saved, failedLists });
-    // 새 인기작이 AI 추천 후보에 들어오게 한다.
     this.metadataService.cacheCollectedInBackground([...recommendableIds]);
     return { saved, failedLists };
   }

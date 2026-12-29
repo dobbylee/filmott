@@ -38,7 +38,7 @@ import {
 const LEGACY_OAUTH_STATE_COOKIE = 'oauth_state';
 const OAUTH_STATE_COOKIE_PREFIX = 'oauth_state_';
 const OAUTH_STATE_PATTERN = /^[a-f0-9]{32}$/;
-const STATE_COOKIE_MAX_AGE = 5 * 60 * 1000; // 5분
+const STATE_COOKIE_MAX_AGE = 5 * 60 * 1000;
 const INTERNAL_FRONTEND_HOSTNAMES = new Set([
   'frontend',
   'localhost',
@@ -124,8 +124,6 @@ export class AuthController {
       this.clearSessionCookies(res);
     }
   }
-
-  // --- 소셜 로그인 엔드포인트 ---
 
   @Get('google')
   @Throttle({ default: { ttl: 60000, limit: 5 } })
@@ -244,8 +242,6 @@ export class AuthController {
       throw error;
     }
   }
-
-  // --- Private helpers ---
 
   private setStateCookie(
     res: Response,

@@ -9,15 +9,8 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { MetricsRegistry } from './metrics-registry';
 
 /**
- * backend가 처리한 HTTP 응답의 결과. label 값은 이 목록만 쓴다(경로·사용자·상태 코드 원문은 쓰지 않는다).
- * 2xx~5xx: 응답을 끝까지 보낸 경우의 상태 class.
- * aborted: 응답을 끝내기 전에 연결이 닫혔다. 요청한 쪽이 취소했거나(브라우저 이동, 채팅 SSE 중단 등)
- *   Nginx proxy_read_timeout(일반 /api/ 30초, /api/chat/ 300초)을 넘긴 경우다.
- *
- * 응답이 끝날 때 센다. 처리 중인 요청과 프로세스가 죽으며 끊긴 요청은 세지 못한다.
+ * label 값은 이 목록만 쓴다. aborted는 요청 취소나 Nginx proxy_read_timeout으로 응답 도중 연결이 닫힌 경우다.
  * 채팅 SSE는 시작할 때 200이 정해지므로 stream 도중의 실패도 2xx다. 채팅 지표의 outcome으로 본다.
- * Nginx·Cloudflare가 직접 만든 응답과, Node가 request 이벤트 없이 거절한 응답(요청 줄·header 파싱
- * 오류 400, header 크기 초과 431, header 수신 시간 초과 408)은 여기에 없다.
  */
 export const HTTP_RESPONSE_OUTCOMES = [
   '2xx',

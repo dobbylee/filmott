@@ -14,7 +14,6 @@ interface ChatThrottleRequest {
 @Injectable()
 export class ChatThrottlerGuard extends ThrottlerGuard {
   protected getTracker(req: ChatThrottleRequest): Promise<string> {
-    // 로그인 유저: userId 기반, 비로그인: IP 기반
     if (req.user?.id) {
       return Promise.resolve(`user-${req.user.id}`);
     }
@@ -25,7 +24,6 @@ export class ChatThrottlerGuard extends ThrottlerGuard {
     const { context } = requestProps;
     const req = context.switchToHttp().getRequest<ChatThrottleRequest>();
 
-    // 비로그인 유저는 limit을 5로 제한
     if (!req.user?.id) {
       return super.handleRequest({
         ...requestProps,

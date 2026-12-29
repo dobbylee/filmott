@@ -6,12 +6,12 @@ import {
 } from './prompts/system-prompt';
 
 export interface UserPreference {
-  preferredGenres: string[]; // 상위 5개 선호 장르 (DB 장르명)
-  preferredCountries: string[]; // 선호 국가 ISO 코드 (상위 2개)
-  ottProviderNames: string[]; // 구독 OTT TMDB provider_name
-  hasData: boolean; // 유저 데이터 존재 여부
-  excludeGenres: string[]; // 비선호 장르 (disliked 2회 이상)
-  excludePersonNames: string[]; // 비선호 감독 (disliked 2회 이상)
+  preferredGenres: string[]; // DB 장르명
+  preferredCountries: string[]; // ISO 코드
+  ottProviderNames: string[]; // TMDB provider_name
+  hasData: boolean;
+  excludeGenres: string[];
+  excludePersonNames: string[]; // 감독만
 }
 
 // [동기화 주의] intent-analyzer.ts INTENT_SYSTEM_PROMPT의 OTT provider_name과 동일 유지
@@ -31,9 +31,6 @@ const MIN_GENRE_COUNT = 2;
 const MAX_COUNTRIES = 2;
 const MIN_DISLIKE_COUNT = 2;
 
-// 가중 점수 = avgRating * log2(count + 1)
-// 평점이 높고 많이 본 장르일수록 높은 점수
-// count >= MIN_GENRE_COUNT(2) 이상인 장르만 선호로 판별
 function extractGenresFromStats(genreStats: GenreStat[]): string[] {
   const eligible = genreStats.filter((g) => g.count >= MIN_GENRE_COUNT);
 
@@ -51,13 +48,12 @@ function extractGenresFromStats(genreStats: GenreStat[]): string[] {
   return scored.slice(0, MAX_GENRES).map((s) => s.genre);
 }
 
-// 리뷰 없는 watched 작품의 장르 빈도 기반 추출 (평점 없으므로 count만 사용)
+// 리뷰가 없는 작품이라 avgRating을 쓰지 않고 count만 본다.
 function extractGenresFromWatchedGenres(watchedGenres: GenreStat[]): string[] {
   const sorted = [...watchedGenres].sort((a, b) => b.count - a.count);
   return sorted.slice(0, MAX_GENRES).map((g) => g.genre);
 }
 
-// wantToWatch 작품의 장르 빈도 기반 추출
 function extractGenresFromWantToWatch(
   wantToWatch: WantToWatchContent[],
 ): string[] {
@@ -117,8 +113,6 @@ function extractCountries(
   return sorted.slice(0, MAX_COUNTRIES).map(([country]) => country);
 }
 
-// disliked 작품에서 2회 이상 등장한 장르를 제외 대상으로 추출
-// preferredGenres와 겹치는 장르는 제외하지 않음 (선호 > 비선호)
 function extractExcludeGenres(
   disliked: FavoriteContent[],
   preferredGenres: string[],
@@ -141,7 +135,6 @@ function extractExcludeGenres(
     .map(([genre]) => genre);
 }
 
-// disliked 작품에서 2회 이상 등장한 감독을 제외 대상으로 추출
 function extractExcludePersonNames(disliked: FavoriteContent[]): string[] {
   const directorCount = new Map<string, number>();
   for (const item of disliked) {
@@ -157,14 +150,13 @@ function extractExcludePersonNames(disliked: FavoriteContent[]): string[] {
     .map(([name]) => name);
 }
 
-// OTT_ID_TO_TMDB_NAME에 없으면 null (한국어명은 TMDB provider_name과 매칭 불가)
+// 한국어명은 TMDB provider_name과 매칭되지 않으므로 매핑에 없는 OTT는 뺀다.
 function mapOttNames(subscribedOtts: string[]): string[] {
   return subscribedOtts
     .map((id) => OTT_ID_TO_TMDB_NAME[id] ?? null)
     .filter((name): name is string => name !== null);
 }
 
-// ISO 코드 → 한국어 국가명 (임베딩 쿼리 보강용)
 const ISO_TO_KOREAN: Record<string, string> = {
   KR: '한국',
   US: '미국',
@@ -183,7 +175,6 @@ const ISO_TO_KOREAN: Record<string, string> = {
   TH: '태국',
 };
 
-// TMDB provider_name → 한국어 OTT명 (임베딩 쿼리 보강용)
 const TMDB_NAME_TO_KOREAN: Record<string, string> = {
   Netflix: '넷플릭스',
   'Disney Plus': '디즈니플러스',
@@ -195,10 +186,7 @@ const TMDB_NAME_TO_KOREAN: Record<string, string> = {
   'Coupang Play': '쿠팡플레이',
 };
 
-/**
- * 임베딩 쿼리에 유저 선호를 주입하여 벡터 유사도를 개인화한다.
- * 명시적 요청이 있는 필드에는 주입하지 않는다 (WHERE 필터 합산과 동일 원칙).
- */
+/** 명시적 요청이 있는 필드에는 선호를 주입하지 않는다(WHERE 필터 합산과 같은 원칙). */
 export function enrichQueryWithPreference(
   semanticQuery: string,
   userPref: UserPreference,
@@ -210,7 +198,6 @@ export function enrichQueryWithPreference(
 ): string {
   const additions: string[] = [];
 
-  // OTT: 명시적 OTT 요청 없을 때만 유저 구독 OTT 주입
   if (
     intent.ottProviderNames.length === 0 &&
     userPref.ottProviderNames.length > 0
@@ -223,7 +210,6 @@ export function enrichQueryWithPreference(
     }
   }
 
-  // 국가: 명시적 국가/제외 요청 없을 때만 유저 선호 국가 주입
   if (
     intent.countries.length === 0 &&
     intent.excludeCountries.length === 0 &&
@@ -247,11 +233,6 @@ export function extractUserPreference(
   subscribedOtts: string[],
   intentPersonNames: string[] = [],
 ): UserPreference {
-  // 장르 추출 우선순위:
-  // 1순위: genreStats (리뷰 평점 기반, 가중 점수)
-  // 2순위: watchedGenres (리뷰 없는 watched 작품, 빈도 기반)
-  // 3순위: favorites 장르 (고평점 작품 장르 빈도)
-  // 4순위: wantToWatch 장르 (보고싶어요 작품 장르 빈도)
   let preferredGenres = extractGenresFromStats(context.genreStats);
   if (preferredGenres.length === 0 && context.watchedGenres.length > 0) {
     preferredGenres = extractGenresFromWatchedGenres(context.watchedGenres);

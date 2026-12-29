@@ -15,13 +15,12 @@ export class HighlightsController {
     private readonly syncService: HighlightsSyncService,
   ) {}
 
-  /** GET /api/highlights — OTT별 인기작과 공개 예정작 */
   @Get()
   getHighlights() {
     return this.queryService.getHighlights();
   }
 
-  /** POST /api/highlights/refresh — 수동 수집(ADMIN). 외부 API를 13회 안팎 호출한다. */
+  /** 외부 API를 13회 안팎 호출한다. */
   @Post('refresh')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)

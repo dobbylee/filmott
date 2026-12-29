@@ -9,9 +9,6 @@ export class ContentDiscoveryService {
     private readonly adultService: AdultContentService,
   ) {}
 
-  /**
-   * 검색: TMDB API 호출 후 결과 반환 (캐싱은 하지 않음, 목록은 가볍게)
-   */
   async searchContents(
     query: string,
     type?: 'movie' | 'tv' | 'person',
@@ -43,7 +40,7 @@ export class ContentDiscoveryService {
       return result;
     }
 
-    // "전체" 검색: 인물(page 1 고정) + 영화/시리즈(페이징) 각각 호출
+    // 인물은 page와 관계없이 첫 페이지로 고정한다.
     const [personResult, movieResult, tvResult] = await Promise.all([
       this.tmdbService.searchByType(query, 'person', 1, ...signalArgs),
       this.tmdbService.searchByType(query, 'movie', page, ...signalArgs),
@@ -76,9 +73,6 @@ export class ContentDiscoveryService {
     };
   }
 
-  /**
-   * 필터 기반 탐색
-   */
   async discoverContents(
     type: 'movie' | 'tv' = 'movie',
     options: {

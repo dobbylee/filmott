@@ -1,11 +1,4 @@
-/**
- * 관리자 시드 스크립트
- * 사용법: npx ts-node src/seed-admin.ts
- *
- * .env에서 ADMIN_NICKNAME, ADMIN_EMAIL, ADMIN_PASSWORD를 읽어
- * users 테이블에 ADMIN 계정을 생성합니다.
- * 이미 동일 이메일의 ADMIN이 존재하면 스킵합니다.
- */
+/** 사용법: npx ts-node src/seed-admin.ts (.env의 ADMIN_NICKNAME, ADMIN_EMAIL, ADMIN_PASSWORD 필요) */
 import { config } from 'dotenv';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';

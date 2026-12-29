@@ -59,9 +59,6 @@ export class ContentCatalogService {
     return this.removedDetailCache.size;
   }
 
-  /**
-   * DB에서 캐시 히트 시 반환, 미스 시 TMDB에서 fetch하여 저장 후 반환
-   */
   async findOrFetchByTmdbId(
     tmdbId: number,
     type: 'movie' | 'tv',
@@ -90,14 +87,12 @@ export class ContentCatalogService {
   }
 
   /**
-   * 상세: 저장된 값이 있으면 바로 반환하고, 오래됐으면 백그라운드에서 갱신한다.
+   * 저장된 값이 있으면 바로 반환하고, 오래됐으면 백그라운드에서 갱신한다.
    * 72시간~30일 사이의 갱신은 화면을 띄운 브라우저가 refreshStaleDetail로 요청한다.
-   * 캐시 미스(신규 콘텐츠)인 경우만 동기 호출
    */
   async getContentDetail(tmdbId: number, type: 'movie' | 'tv') {
     this.assertValidTmdbId(tmdbId);
 
-    // DB에서 기존 캐시 확인
     const cached = await this.contentRepo.findOne({
       where: { tmdbId, contentType: type },
     });
@@ -114,7 +109,6 @@ export class ContentCatalogService {
       return this.toDetailResponse(cached);
     }
 
-    // 캐시 미스(신규 콘텐츠): 동기 호출
     if (!cached) {
       this.throwIfRecentlyMissing(tmdbId, type);
     }
@@ -295,9 +289,6 @@ export class ContentCatalogService {
     }
   }
 
-  /**
-   * TMDB 데이터를 Content 엔티티로 변환하여 저장
-   */
   private async saveFromTmdb(
     tmdbData: TmdbItem,
     type: 'movie' | 'tv',
@@ -310,9 +301,6 @@ export class ContentCatalogService {
     return this.contentRepo.save(content);
   }
 
-  /**
-   * TMDB 데이터를 Content 엔티티로 변환하여 upsert
-   */
   private async upsertFromTmdb(
     tmdbData: TmdbItem,
     type: 'movie' | 'tv',
@@ -344,13 +332,11 @@ export class ContentCatalogService {
     const releaseDate =
       type === 'movie' ? tmdbData.release_date : tmdbData.first_air_date;
 
-    // runtime: movie는 직접, tv는 episode_run_time 첫번째 값
     let runtime = tmdbData.runtime ?? null;
     if (type === 'tv' && !runtime && tmdbData.episode_run_time?.length) {
       runtime = tmdbData.episode_run_time[0];
     }
 
-    // 감독 추출 (crew에서 job === 'Director')
     const director =
       tmdbData.credits?.crew
         ?.filter((c) => c.job === 'Director')
@@ -358,7 +344,6 @@ export class ContentCatalogService {
         .slice(0, 2)
         .join(', ') || null;
 
-    // 제작 국가 추출
     const originCountryRaw =
       (
         tmdbData.origin_country ??

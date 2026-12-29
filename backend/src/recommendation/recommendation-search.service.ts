@@ -52,7 +52,6 @@ export class RecommendationSearchService {
   ): Promise<SimilarContent[]> {
     if (signal?.aborted) return [];
     const signalArgs: [] | [AbortSignal] = signal ? [signal] : [];
-    // P0-2: 임베딩 실패 시 null 반환 → 벡터 유사도 없이 2/3순위 결과만 반환
     let embedding: number[] | null = precomputedEmbedding ?? null;
     if (!embedding) {
       try {
@@ -75,7 +74,6 @@ export class RecommendationSearchService {
       filters.relaxableFilterKeys ?? FILTER_RELAXATION_SEQUENCE;
     const executableFilters = this.toExecutableFilters(filters);
 
-    // 1차: 전체 필터 적용
     let results = await this.executeFilteredSearch(
       embeddingStr,
       limit,
@@ -84,8 +82,7 @@ export class RecommendationSearchService {
     );
     if (signal?.aborted) return [];
 
-    // 2차: 결과 부족 시 지정된 필터만 단계적으로 완화한다.
-    // contentType, dateRange, 제외 필터는 완화 대상에 넣지 않아 사용자 의도를 보존한다.
+    // contentType, dateRange, 제외 필터는 완화하지 않아 사용자 의도를 보존한다.
     if (
       results.length < MINIMUM_FILTERED_RESULTS &&
       hasFilters &&
@@ -161,7 +158,6 @@ export class RecommendationSearchService {
     const params: (string | number | number[] | string[])[] = [excludeIds];
     let paramIndex = 2;
 
-    // embeddingStr이 있을 때만 파라미터에 추가
     let embeddingParamIndex: number | null = null;
     if (embeddingStr) {
       params.push(embeddingStr);
@@ -169,7 +165,6 @@ export class RecommendationSearchService {
       paramIndex++;
     }
 
-    // OTT 필터
     if (filters.ottProviderNames?.length) {
       conditions.push(
         `AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.watch_providers->'flatrate') AS p WHERE p->>'provider_name' = ANY($${paramIndex}::text[]))`,
@@ -178,9 +173,7 @@ export class RecommendationSearchService {
       paramIndex++;
     }
 
-    // 국가 필터 (정확한 boundary 매칭)
-    // PostgreSQL `||`는 문자열 연결 연산자 (JavaScript의 OR 연산자와 다름)
-    // 예: $3 || ', %' → 'KR, %' (LIKE 패턴으로 "KR, US" 매칭)
+    // origin_country는 'KR, US' 같은 문자열이라 국가 코드 경계까지 맞춘다.
     if (filters.countries?.length) {
       const countryConditions = filters.countries.map(() => {
         const idx = paramIndex;
@@ -191,7 +184,6 @@ export class RecommendationSearchService {
       filters.countries.forEach((country) => params.push(country));
     }
 
-    // 국가 제외 필터 ("외국"/"해외" → KR 제외)
     if (filters.excludeCountries?.length) {
       const excludeConditions = filters.excludeCountries.map(() => {
         const idx = paramIndex;
@@ -202,7 +194,6 @@ export class RecommendationSearchService {
       filters.excludeCountries.forEach((country) => params.push(country));
     }
 
-    // 인물 필터
     if (filters.personNames?.length) {
       const personConditions = filters.personNames.flatMap(() => {
         const idx = paramIndex;
@@ -215,14 +206,12 @@ export class RecommendationSearchService {
       filters.personNames.forEach((name) => params.push(`%${name}%`));
     }
 
-    // contentType 필터
     if (filters.contentType) {
       conditions.push(`AND c.content_type = $${paramIndex}`);
       params.push(filters.contentType);
       paramIndex++;
     }
 
-    // dateRange 필터
     if (filters.dateRange) {
       if (filters.dateRange.from) {
         conditions.push(`AND c.release_date >= $${paramIndex}`);
@@ -236,7 +225,6 @@ export class RecommendationSearchService {
       }
     }
 
-    // genres 필터
     if (filters.genres?.length) {
       conditions.push(
         `AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.genres) AS g WHERE g->>'name' = ANY($${paramIndex}::text[]))`,
@@ -245,7 +233,6 @@ export class RecommendationSearchService {
       paramIndex++;
     }
 
-    // 비선호 장르 제외
     if (filters.excludeGenres?.length) {
       conditions.push(
         `AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(c.genres) AS g WHERE g->>'name' = ANY($${paramIndex}::text[]))`,
@@ -254,7 +241,6 @@ export class RecommendationSearchService {
       paramIndex++;
     }
 
-    // 비선호 감독 제외
     if (filters.excludePersonNames?.length) {
       const excludePersonConditions = filters.excludePersonNames.map(() => {
         const idx = paramIndex;

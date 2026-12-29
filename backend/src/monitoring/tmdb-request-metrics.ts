@@ -8,8 +8,7 @@ import {
 import { MetricsRegistry } from './metrics-registry';
 
 /**
- * TMDB로 실제로 보낸 HTTP 요청 수. 재시도도 한 건씩 센다.
- * label 값은 tmdb-request.ts의 고정 목록만 쓰고 작품·인물 id나 검색어는 넣지 않는다.
+ * 재시도도 한 건씩 센다. label에는 고정 목록만 쓰고 작품·인물 id나 검색어는 넣지 않는다.
  * 요청 종류는 수집기가 허용하는 label 이름 중 task에 담는다.
  */
 @Injectable()

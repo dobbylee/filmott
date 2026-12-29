@@ -3,7 +3,6 @@ interface PersonCacheEntry<T> {
   expiresAt: number;
 }
 
-/** 인물 JSON 응답의 항목 수와 직렬화 payload 크기를 제한하는 LRU 캐시. */
 export class PersonCache<T> {
   private readonly entries = new Map<
     number,
@@ -20,7 +19,6 @@ export class PersonCache<T> {
     return this.entries.size;
   }
 
-  /** 지금 보관한 항목들의 JSON 직렬화 byte 합. V8 heap 크기와 다르다. */
   get bytes(): number {
     return this.payloadBytes;
   }

@@ -47,7 +47,6 @@ export class KoreanTvDiscoveryService {
         timeZone: 'Asia/Seoul',
       });
 
-      // 1-2 페이지 순차 수집
       const allResults: { id: number }[] = [];
       for (const page of [1, 2]) {
         const discoverData = await this.tmdbService.discoverByFilters('tv', {
@@ -65,7 +64,6 @@ export class KoreanTvDiscoveryService {
 
       this.logger.log(`Korean TV Discover: ${allResults.length}건 수집`);
 
-      // contents 캐싱 (250ms 간격)
       const contentIds: number[] = [];
       let failCount = 0;
       for (const item of allResults) {
@@ -85,7 +83,6 @@ export class KoreanTvDiscoveryService {
         `Korean TV Discover: 수집 ${allResults.length}건, 캐싱 성공 ${contentIds.length}건, 실패 ${failCount}건`,
       );
 
-      // metadata 비동기 캐싱
       this.metadataService.cacheCollectedInBackground(contentIds);
     } catch (error) {
       const errorSummary = summarizeExternalApiError('TMDB', error);

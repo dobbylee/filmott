@@ -157,11 +157,8 @@ export class TmdbService {
   }
 
   /**
-   * TMDB 요청의 유일한 통로. 응답을 끝까지 받지 못했거나 5xx면 한 번 다시 시도한다.
+   * TMDB 요청의 유일한 통로. 404, 일시 오류(504·502), 그 밖의 잘못된 요청(500, Sentry에 남음)을 구분해 던진다.
    * AxiosError에는 API 키가 든 요청 header가 있으므로 밖으로 던지지 않는다.
-   * - 404: TmdbNotFoundError
-   * - 일시 오류(연결 실패·본문 도중 끊김·429·5xx): ExternalApiUnavailableException(504 또는 502)
-   * - 그 밖(401·400 등 설정이나 요청의 잘못): SanitizedExternalApiError. 500이 되어 Sentry에 남는다.
    */
   private async request<T>(
     path: string,
@@ -227,7 +224,6 @@ export class TmdbService {
     const data = await this.request<TmdbSearchResult>('/search/multi', {
       params: { query, page, language: 'ko-KR', region: 'KR' },
     });
-    // movie/tv/person 필터링 (기타 media_type 제외)
     data.results = data.results.filter(
       (item) =>
         item.media_type === 'movie' ||
@@ -253,7 +249,7 @@ export class TmdbService {
       },
       signal,
     });
-    // media_type 주입 (search/{type}은 media_type을 반환하지 않음)
+    // search/{type}은 media_type을 반환하지 않는다.
     data.results = data.results.map((item) => ({
       ...item,
       media_type: type,
@@ -297,7 +293,6 @@ export class TmdbService {
     return data.results?.KR ?? null;
   }
 
-  /** 인물 상세와 출연작을 요청 한 번으로 받는다. */
   async getPerson(personId: number): Promise<TmdbPerson> {
     const { combined_credits: credits, ...detail } = await this.request<
       TmdbPersonDetail & { combined_credits?: TmdbPersonCreditsResult }

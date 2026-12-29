@@ -8,10 +8,8 @@ const SITEMAP_CONTENT_LIMIT = 10_000;
 const PROVIDER_POPULAR_LIMIT = 60;
 const PROVIDER_RECENT_LIMIT = 20;
 const PROVIDER_RECENT_DAYS = 365;
-// 제공 정보가 오래된 작품은 "구독으로 볼 수 있다"고 소개하지 않는다.
-// 봇만 찾는 작품은 30일(CONTENT_DETAIL_READ_REFRESH_MS)이 지난 뒤의 조회에서 갱신되므로,
-// 그 조회가 오기 전에 목록에서 빠지지 않도록 일주일을 더 둔다.
-// [동기화 주의] 프론트엔드 frontend/src/lib/search-index.ts의 OTT_MAX_AGE_MS와 같아야 한다.
+// 봇만 찾는 작품은 30일(CONTENT_DETAIL_READ_REFRESH_MS) 뒤의 조회에서 갱신되므로, 그 전에 빠지지 않게 일주일을 더 둔다.
+// [동기화 주의] frontend/src/lib/search-index.ts의 OTT_MAX_AGE_MS와 같아야 한다.
 const PROVIDER_MAX_AGE_DAYS = 37;
 const GOOGLE_PROVIDER_HIGH_MIN_VOTE_COUNT = 2_000;
 const GOOGLE_PROVIDER_MID_MIN_VOTE_COUNT = 1_000;
@@ -98,9 +96,6 @@ export class ContentIndexingService {
     return query;
   }
 
-  /**
-   * 사이트맵용: 색인 가치가 높은 대표 콘텐츠를 안정적인 변경일과 함께 반환
-   */
   async getSitemapContents(): Promise<
     Array<{ tmdbId: number; contentType: string; lastModified: Date }>
   > {
@@ -141,10 +136,7 @@ export class ContentIndexingService {
     }));
   }
 
-  /**
-   * OTT 모음 페이지용: 그 OTT에서 구독으로 제공되는 색인 가능한 작품.
-   * recent는 최근 1년 개봉·공개작, popular은 전체 기간이며 둘 다 TMDB 평가 수가 많은 순서다.
-   */
+  /** recent는 최근 1년 개봉·공개작, popular은 전체 기간이며 둘 다 TMDB 평가 수가 많은 순서다. */
   async getProviderContents(
     tmdbProviderId: number,
     contentType: 'movie' | 'tv',

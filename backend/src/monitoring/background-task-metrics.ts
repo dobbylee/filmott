@@ -5,22 +5,8 @@ import { MetricsRegistry } from './metrics-registry';
 export type BackgroundTaskOutcome = 'succeeded' | 'failed' | 'skipped';
 
 /**
- * 요청 응답과 분리돼 도는 작업과 각 작업이 낼 수 있는 종료 상태. label 값은 이 목록만 쓴다.
- *
- * 한계: failed는 작업 밖으로 던져진 예외와 아래에 적은 분류만 센다. 작업 안에서 잡아
- * 로그·Sentry로만 남기는 오류와 일부(또는 전부) 항목이 실패한 batch는 succeeded로 센다.
- * 그런 실패는 Sentry·로그로 본다. failed series가 0이어도 "실패 없음"을 뜻하지 않는다.
- *
- * recommendation_metadata·ranking_metadata: 추천 응답 뒤, 그리고 OTT 인기작·한국 TV
- *   수집 뒤의 metadata 배치 캐싱(fire-and-forget).
- *   failed는 배치 시작 전 DB 조회가 실패할 때만 오른다. 항목별 실패는 succeeded에 묻힌다.
- * content_detail_refresh: TTL이 지난 작품 상세의 백그라운드 갱신. TMDB·저장 오류는 던져지므로
- *   failed가 오른다. 같은 작품이 이미 갱신 중이면 skipped.
- * ranking_korean_tv: 한국 TV 수집 cron. 내부에서 오류를 모두 삼키므로 failed는 오르지 않는다.
- * streaming_highlights: OTT 인기작·공개 예정작 cron. 저장한 작품이 없으면 failed, 일부 목록만
- *   실패하면 succeeded(Sentry로 보고)다. API 키가 없으면 skipped.
- * person_cache_cleanup: 인물 cache 만료 정리 cron(동기, 예외 시에만 failed).
- * refresh_token_cleanup: 만료 refresh token 삭제 cron. DB 오류는 던져지므로 failed가 오른다.
+ * label 값은 이 목록만 쓴다. 작업별 뜻은 ops/monitoring/README.md에 있다.
+ * failed는 작업 밖으로 던져진 예외와 작업이 failed로 분류한 실행만 센다. 0이어도 "실패 없음"은 아니다.
  */
 export const BACKGROUND_TASK_OUTCOMES = {
   recommendation_metadata: ['succeeded', 'failed'],
@@ -46,11 +32,7 @@ export const BACKGROUND_TASKS = Object.keys(
   BACKGROUND_TASK_OUTCOMES,
 ) as BackgroundTask[];
 
-/**
- * background 작업의 실행 중 수와 종료 상태별 횟수를 기록한다.
- * 실행 중 수는 시작에서 늘리고 성공·실패·건너뜀 어느 쪽으로 끝나도 한 번만 줄인다.
- * 계측 실패가 작업이나 그 결과·오류 전달을 바꾸지 않도록 기록 예외는 삼키고 경고만 남긴다.
- */
+/** 계측 실패가 작업이나 그 결과·오류 전달을 바꾸지 않도록 기록 예외는 삼키고 경고만 남긴다. */
 @Injectable()
 export class BackgroundTaskMetrics {
   private readonly logger = new Logger(BackgroundTaskMetrics.name);
@@ -79,10 +61,7 @@ export class BackgroundTaskMetrics {
     }
   }
 
-  /**
-   * 비동기 작업을 감싸 실행 중 수와 종료 상태를 기록한다. 결과와 오류는 그대로 돌려준다.
-   * outcomeOf는 정상 종료한 결과를 다시 분류할 때 쓴다(예: 건너뜀).
-   */
+  /** 결과와 오류는 그대로 돌려준다. outcomeOf는 정상 종료한 결과를 다시 분류할 때 쓴다(예: 건너뜀). */
   async track<K extends BackgroundTask, T>(
     task: K,
     work: () => Promise<T>,
@@ -106,7 +85,6 @@ export class BackgroundTaskMetrics {
     return result;
   }
 
-  /** 동기 작업을 감싼다. 결과와 오류는 그대로 돌려준다. */
   trackSync<K extends BackgroundTask, T>(task: K, work: () => T): T {
     const finish = this.start(task);
     try {

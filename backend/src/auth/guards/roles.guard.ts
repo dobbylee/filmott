@@ -19,7 +19,6 @@ export class RolesGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    // @Roles 데코레이터가 없으면 접근 허용
     if (!requiredRoles || requiredRoles.length === 0) {
       return true;
     }

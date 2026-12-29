@@ -1,8 +1,8 @@
 export interface OttProvider {
-  id: string; // 내부 식별자 (예: 'netflix')
-  name: string; // 표시명 (예: '넷플릭스')
-  tmdbProviderId: number; // TMDB provider_id (예: 8)
-  logoPath: string; // TMDB 로고 경로
+  id: string;
+  name: string;
+  tmdbProviderId: number;
+  logoPath: string;
 }
 
 // [동기화 주의] frontend/src/lib/ott-providers.ts와 동일 데이터 유지
